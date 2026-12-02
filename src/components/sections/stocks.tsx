@@ -201,22 +201,25 @@ export function StocksSection() {
     });
   }, [hubRows, query, filter, sector]);
 
-  // Full quotes for visible rows + all active Supabase stocks
+  // Debounced full quotes for visible rows + active stocks (cached in market layer)
   useEffect(() => {
     let cancelled = false;
-    const symbols = [
-      ...new Set([
-        ...filtered.slice(0, 48).map((s) => s.symbol),
-        ...stocks.filter((s) => s.is_active).map((s) => s.symbol),
-      ]),
-    ];
-    if (!symbols.length) return;
-    void (async () => {
-      const data = await fetchQuotes(symbols, 8);
-      if (!cancelled) setQuotes((prev) => ({ ...prev, ...data }));
-    })();
+    const timer = window.setTimeout(() => {
+      const symbols = [
+        ...new Set([
+          ...filtered.slice(0, 36).map((s) => s.symbol),
+          ...stocks.filter((s) => s.is_active).map((s) => s.symbol),
+        ]),
+      ];
+      if (!symbols.length) return;
+      void (async () => {
+        const data = await fetchQuotes(symbols, 10);
+        if (!cancelled) setQuotes((prev) => ({ ...prev, ...data }));
+      })();
+    }, 180);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [filtered, stocks]);
 
@@ -358,11 +361,11 @@ export function StocksSection() {
           <div className="mt-3 flex flex-wrap gap-4 text-sm">
             <span>
               {t(locale, "priceUsd")}:{" "}
-              <strong className="tabular-nums">{formatMoney(previewQuote.price, locale)}</strong>
+              <strong className="font-mono-nums">{formatMoney(previewQuote.price, locale)}</strong>
             </span>
             <span>
               {t(locale, "priceLyd")}:{" "}
-              <strong className="tabular-nums">
+              <strong className="font-mono-nums">
                 {formatNumber(previewQuote.price * settings.usd_to_lyd, locale, {
                   minimumFractionDigits: 2,
                 })}
@@ -370,7 +373,7 @@ export function StocksSection() {
             </span>
             {previewQuote.percentChange != null ? (
               <span
-                className={`tabular-nums ${
+                className={`font-mono-nums ${
                   previewQuote.percentChange >= 0 ? "text-emerald-600" : "text-red-600"
                 }`}
               >
@@ -493,12 +496,12 @@ export function StocksSection() {
                       <td className="px-3 py-3 font-semibold">{stock.symbol}</td>
                       <td className="px-3 py-3">{stock.name}</td>
                       <td className="px-3 py-3">{stock.sector}</td>
-                      <td className="px-3 py-3 tabular-nums">{formatMoney(usd, locale)}</td>
-                      <td className="px-3 py-3 tabular-nums">
+                      <td className="px-3 py-3 font-mono-nums">{formatMoney(usd, locale)}</td>
+                      <td className="px-3 py-3 font-mono-nums">
                         {formatNumber(lyd, locale, { minimumFractionDigits: 2 })}
                       </td>
                       <td
-                        className={`px-3 py-3 tabular-nums ${
+                        className={`px-3 py-3 font-mono-nums ${
                           pct == null
                             ? ""
                             : pct >= 0
@@ -516,16 +519,16 @@ export function StocksSection() {
                                 : "—"
                             })`}
                       </td>
-                      <td className="px-3 py-3 tabular-nums">
+                      <td className="px-3 py-3 font-mono-nums">
                         {formatMoney(q?.open ?? null, locale)}
                       </td>
-                      <td className="px-3 py-3 tabular-nums">
+                      <td className="px-3 py-3 font-mono-nums">
                         {formatMoney(q?.high ?? null, locale)}
                       </td>
-                      <td className="px-3 py-3 tabular-nums">
+                      <td className="px-3 py-3 font-mono-nums">
                         {formatMoney(q?.low ?? null, locale)}
                       </td>
-                      <td className="px-3 py-3 tabular-nums">
+                      <td className="px-3 py-3 font-mono-nums">
                         {formatMoney(q?.previousClose ?? null, locale)}
                       </td>
                       <td className="px-3 py-3">

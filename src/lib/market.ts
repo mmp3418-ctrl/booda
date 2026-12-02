@@ -59,6 +59,28 @@ export async function fetchQuote(symbol: string): Promise<MarketQuote> {
   };
 }
 
+const quoteCache = new Map<string, { quote: MarketQuote; at: number }>();
+const QUOTE_TTL_MS = 45_000;
+const inflightQuotes = new Map<string, Promise<MarketQuote>>();
+
+async function fetchQuoteCached(symbol: string): Promise<MarketQuote> {
+  const key = symbol.trim().toUpperCase();
+  const cached = quoteCache.get(key);
+  if (cached && Date.now() - cached.at < QUOTE_TTL_MS) return cached.quote;
+
+  const existing = inflightQuotes.get(key);
+  if (existing) return existing;
+
+  const promise = fetchQuote(key).then((quote) => {
+    quoteCache.set(key, { quote, at: Date.now() });
+    inflightQuotes.delete(key);
+    return quote;
+  });
+  inflightQuotes.set(key, promise);
+  return promise;
+}
+
+/** Batch quotes with cache + concurrency for snappy admin toggles. */
 export async function fetchQuotes(
   symbols: string[],
   concurrency = 8
@@ -68,7 +90,7 @@ export async function fetchQuotes(
 
   for (let i = 0; i < unique.length; i += concurrency) {
     const chunk = unique.slice(i, i + concurrency);
-    const results = await Promise.all(chunk.map((s) => fetchQuote(s)));
+    const results = await Promise.all(chunk.map((s) => fetchQuoteCached(s)));
     for (const q of results) out[q.symbol] = q;
   }
 

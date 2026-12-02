@@ -67,7 +67,7 @@ export function SettingsSection() {
                 type="number"
                 step="0.01"
                 min="0"
-                className="tabular-nums"
+                className="font-mono-nums"
                 value={rate}
                 onChange={(e) => setRate(e.target.value)}
               />
@@ -107,13 +107,13 @@ export function SettingsSection() {
         <Card className="bg-gradient-to-br from-teal-500/10 via-transparent to-orange-500/10">
           <h3 className="text-sm font-semibold">{t(locale, "livePreview")}</h3>
           <p className="mt-6 text-sm text-slate-500">{t(locale, "preview100")}</p>
-          <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums text-teal-700 dark:text-teal-300">
+          <p className="mt-2 text-4xl font-semibold tracking-tight font-mono-nums text-teal-800 dark:text-teal-200">
             {formatNumber(previewLyd, locale, { minimumFractionDigits: 2 })}{" "}
             <span className="text-lg font-medium text-slate-500">LYD</span>
           </p>
           <p className="mt-4 text-sm text-slate-500">
             1 USD {t(locale, "convertsTo")}{" "}
-            <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+            <span className="font-semibold font-mono-nums text-slate-900 dark:text-slate-50">
               {formatNumber(Number.isFinite(parsedRate) ? parsedRate : null, locale, {
                 minimumFractionDigits: 2,
               })}{" "}
