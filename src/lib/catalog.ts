@@ -105,6 +105,34 @@ export const MARKET_CATALOG: CatalogEntry[] = [
   { symbol: "INTU", name: "Intuit Inc.", sector: "Technology" },
   { symbol: "BKNG", name: "Booking Holdings Inc.", sector: "Consumer Cyclical" },
   { symbol: "ABNB", name: "Airbnb Inc.", sector: "Consumer Cyclical" },
+  // Automotive
+  { symbol: "F", name: "Ford Motor Company", sector: "Automotive" },
+  { symbol: "GM", name: "General Motors Company", sector: "Automotive" },
+  { symbol: "TM", name: "Toyota Motor Corporation", sector: "Automotive" },
+  { symbol: "HMC", name: "Honda Motor Co.", sector: "Automotive" },
+  { symbol: "STLA", name: "Stellantis N.V.", sector: "Automotive" },
+  // Telecom
+  { symbol: "TMUS", name: "T-Mobile US Inc.", sector: "Telecom" },
+  { symbol: "CHTR", name: "Charter Communications", sector: "Telecom" },
+  // Extra Finance / Healthcare / Energy / Industrials
+  { symbol: "C", name: "Citigroup Inc.", sector: "Financial Services" },
+  { symbol: "BLK", name: "BlackRock Inc.", sector: "Financial Services" },
+  { symbol: "SCHW", name: "Charles Schwab Corporation", sector: "Financial Services" },
+  { symbol: "ISRG", name: "Intuitive Surgical Inc.", sector: "Healthcare" },
+  { symbol: "MDT", name: "Medtronic plc", sector: "Healthcare" },
+  { symbol: "BMY", name: "Bristol-Myers Squibb", sector: "Healthcare" },
+  { symbol: "OXY", name: "Occidental Petroleum", sector: "Energy" },
+  { symbol: "MPC", name: "Marathon Petroleum", sector: "Energy" },
+  { symbol: "PSX", name: "Phillips 66", sector: "Energy" },
+  { symbol: "MMM", name: "3M Company", sector: "Industrials" },
+  { symbol: "UNP", name: "Union Pacific Corporation", sector: "Industrials" },
+  { symbol: "FDX", name: "FedEx Corporation", sector: "Industrials" },
+  { symbol: "GMED", name: "Globus Medical Inc.", sector: "Healthcare" },
+  { symbol: "DAL", name: "Delta Air Lines Inc.", sector: "Industrials" },
+  { symbol: "UAL", name: "United Airlines Holdings", sector: "Industrials" },
+  { symbol: "MAR", name: "Marriott International", sector: "Consumer" },
+  { symbol: "CMG", name: "Chipotle Mexican Grill", sector: "Consumer" },
+  { symbol: "TGT", name: "Target Corporation", sector: "Consumer" },
 ];
 
 export function catalogBySymbol(): Map<string, CatalogEntry> {

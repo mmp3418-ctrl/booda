@@ -21,6 +21,7 @@ import {
   Input,
   SectionHeader,
   Select,
+  cn,
 } from "../ui";
 
 type FilterMode = "all" | "active" | "inactive";
@@ -32,8 +33,53 @@ type HubStock = {
   sector: string;
   is_active: boolean;
   inSupabase: boolean;
-  supabaseId?: string | number;
+  sort_order: number;
 };
+
+function ActiveSwitch({
+  active,
+  busy,
+  onToggle,
+  labelOn,
+  labelOff,
+}: {
+  active: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  labelOn: string;
+  labelOff: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onToggle}
+      className={cn(
+        "inline-flex min-w-[148px] items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition",
+        active
+          ? "bg-teal-600 text-white hover:bg-teal-700 dark:bg-teal-500"
+          : "bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200",
+        busy && "opacity-60"
+      )}
+      title={active ? labelOff : labelOn}
+    >
+      <span
+        className={cn(
+          "relative h-5 w-9 shrink-0 rounded-full transition",
+          active ? "bg-white/30" : "bg-slate-400/50 dark:bg-slate-600"
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition",
+            active ? "start-4" : "start-0.5"
+          )}
+        />
+      </span>
+      <span className="truncate">{active ? labelOn : labelOff}</span>
+    </button>
+  );
+}
 
 export function StocksSection() {
   const { locale } = useUi();
@@ -65,12 +111,11 @@ export function StocksSection() {
   const [previewQuote, setPreviewQuote] = useState<MarketQuote | null>(null);
   const [busySymbol, setBusySymbol] = useState<string | null>(null);
 
-  // Background: widen catalog from market API
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       setCatalogLoading(true);
-      const remote = await fetchExchangeSymbols(100);
+      const remote = await fetchExchangeSymbols(150);
       if (!cancelled) {
         setExtraCatalog(remote);
         setCatalogLoading(false);
@@ -85,18 +130,20 @@ export function StocksSection() {
     const map = new Map<string, HubStock>();
 
     for (const c of MARKET_CATALOG) {
-      map.set(c.symbol.toUpperCase(), {
-        key: c.symbol.toUpperCase(),
-        symbol: c.symbol.toUpperCase(),
+      const sym = c.symbol.trim().toUpperCase();
+      map.set(sym, {
+        key: sym,
+        symbol: sym,
         name: c.name,
         sector: c.sector,
         is_active: false,
         inSupabase: false,
+        sort_order: 0,
       });
     }
 
     for (const c of extraCatalog) {
-      const sym = c.symbol.toUpperCase();
+      const sym = c.symbol.trim().toUpperCase();
       if (!map.has(sym)) {
         map.set(sym, {
           key: sym,
@@ -105,26 +152,28 @@ export function StocksSection() {
           sector: c.sector || "General",
           is_active: false,
           inSupabase: false,
+          sort_order: 0,
         });
       }
     }
 
     for (const s of stocks) {
-      const sym = s.symbol.toUpperCase();
+      const sym = s.symbol.trim().toUpperCase();
       const prev = map.get(sym);
       map.set(sym, {
         key: sym,
         symbol: sym,
         name: s.name || prev?.name || sym,
         sector: s.sector || prev?.sector || "General",
-        is_active: s.is_active,
+        is_active: !!s.is_active,
         inSupabase: true,
-        supabaseId: s.id,
+        sort_order: s.sort_order ?? 0,
       });
     }
 
     return Array.from(map.values()).sort((a, b) => {
       if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
       return a.symbol.localeCompare(b.symbol);
     });
   }, [stocks, extraCatalog]);
@@ -152,10 +201,15 @@ export function StocksSection() {
     });
   }, [hubRows, query, filter, sector]);
 
-  // Live quotes for visible rows (batched)
+  // Full quotes for visible rows + all active Supabase stocks
   useEffect(() => {
     let cancelled = false;
-    const symbols = filtered.slice(0, 40).map((s) => s.symbol);
+    const symbols = [
+      ...new Set([
+        ...filtered.slice(0, 48).map((s) => s.symbol),
+        ...stocks.filter((s) => s.is_active).map((s) => s.symbol),
+      ]),
+    ];
     if (!symbols.length) return;
     void (async () => {
       const data = await fetchQuotes(symbols, 8);
@@ -164,7 +218,7 @@ export function StocksSection() {
     return () => {
       cancelled = true;
     };
-  }, [filtered]);
+  }, [filtered, stocks]);
 
   async function handleLookup() {
     const q = symbol.trim() || query.trim();
@@ -173,13 +227,13 @@ export function StocksSection() {
     try {
       const results = await lookupSymbol(q);
       setLookupResults(results);
-      const upper = q.toUpperCase();
+      const upper = q.trim().toUpperCase();
       const profile = await fetchCompanyProfile(upper);
       if (profile) {
         setSymbol(upper);
         setName(profile.name);
         setNewSector(profile.sector || "General");
-      } else if (!symbol) {
+      } else if (!symbol.trim()) {
         setSymbol(upper);
       }
       const quote = await fetchQuotes([upper]);
@@ -197,6 +251,7 @@ export function StocksSection() {
       name: name.trim() || sym,
       sector: newSector.trim() || "General",
       is_active: enable,
+      sort_order: stocks.length + 1,
     });
     if (ok) {
       setSymbol("");
@@ -209,10 +264,11 @@ export function StocksSection() {
   async function toggleRow(row: HubStock) {
     setBusySymbol(row.symbol);
     await setStockEnabled({
-      symbol: row.symbol,
+      symbol: row.symbol.trim().toUpperCase(),
       name: row.name,
       sector: row.sector,
       is_active: !row.is_active,
+      sort_order: row.sort_order || stocks.length + 1,
     });
     setBusySymbol(null);
   }
@@ -224,6 +280,7 @@ export function StocksSection() {
   }
 
   const selectedRows = filtered.filter((r) => selected.includes(r.symbol));
+  const activeCount = hubRows.filter((s) => s.is_active).length;
 
   return (
     <div>
@@ -232,12 +289,12 @@ export function StocksSection() {
         description={
           catalogLoading
             ? t(locale, "loading")
-            : `${hubRows.length} · ${hubRows.filter((s) => s.is_active).length} ${t(locale, "activeOnSite")}`
+            : `${hubRows.length} · ${activeCount} ${t(locale, "activeOnSite")}`
         }
         actions={
           <>
             <Button
-              variant="secondary"
+              variant="primary"
               disabled={!selectedRows.length}
               onClick={() =>
                 void bulkSetSymbolsActive(
@@ -331,16 +388,17 @@ export function StocksSection() {
                 key={r.symbol}
                 className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs hover:border-teal-500 dark:border-slate-700"
                 onClick={() => {
-                  setSymbol(r.symbol.toUpperCase());
+                  const sym = r.symbol.trim().toUpperCase();
+                  setSymbol(sym);
                   setName(r.description);
                   void (async () => {
-                    const profile = await fetchCompanyProfile(r.symbol);
+                    const profile = await fetchCompanyProfile(sym);
                     if (profile) {
                       setName(profile.name);
                       setNewSector(profile.sector);
                     }
-                    const quote = await fetchQuotes([r.symbol]);
-                    setPreviewQuote(quote[r.symbol.toUpperCase()] || null);
+                    const quote = await fetchQuotes([sym]);
+                    setPreviewQuote(quote[sym] || null);
                   })();
                 }}
               >
@@ -399,9 +457,13 @@ export function StocksSection() {
                   <th className="px-3 py-3 text-start font-medium">{t(locale, "sector")}</th>
                   <th className="px-3 py-3 text-start font-medium">{t(locale, "priceUsd")}</th>
                   <th className="px-3 py-3 text-start font-medium">{t(locale, "priceLyd")}</th>
-                  <th className="px-3 py-3 text-start font-medium">%</th>
+                  <th className="px-3 py-3 text-start font-medium">{t(locale, "change")}</th>
+                  <th className="px-3 py-3 text-start font-medium">{t(locale, "open")}</th>
+                  <th className="px-3 py-3 text-start font-medium">{t(locale, "high")}</th>
+                  <th className="px-3 py-3 text-start font-medium">{t(locale, "low")}</th>
+                  <th className="px-3 py-3 text-start font-medium">{t(locale, "prevClose")}</th>
                   <th className="px-3 py-3 text-start font-medium">{t(locale, "status")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "actions")}</th>
+                  <th className="px-3 py-3 text-start font-medium">{t(locale, "toggleActive")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -410,10 +472,16 @@ export function StocksSection() {
                   const usd = q?.price ?? null;
                   const lyd = usd != null ? usd * settings.usd_to_lyd : null;
                   const pct = q?.percentChange ?? null;
+                  const chg = q?.change ?? null;
                   return (
                     <tr
                       key={stock.key}
-                      className="border-t border-slate-100 bg-white/70 dark:border-slate-800 dark:bg-slate-950/40"
+                      className={cn(
+                        "border-t border-slate-100 dark:border-slate-800",
+                        stock.is_active
+                          ? "bg-teal-50/50 dark:bg-teal-950/20"
+                          : "bg-white/70 dark:bg-slate-950/40"
+                      )}
                     >
                       <td className="px-3 py-3">
                         <input
@@ -438,25 +506,43 @@ export function StocksSection() {
                               : "text-red-600 dark:text-red-400"
                         }`}
                       >
-                        {pct == null
+                        {chg == null && pct == null
                           ? "—"
-                          : `${pct >= 0 ? "+" : ""}${formatNumber(pct, locale, {
-                              maximumFractionDigits: 2,
-                            })}%`}
+                          : `${chg != null ? (chg >= 0 ? "+" : "") + formatNumber(chg, locale, { maximumFractionDigits: 2 }) : "—"} (${
+                              pct != null
+                                ? `${pct >= 0 ? "+" : ""}${formatNumber(pct, locale, {
+                                    maximumFractionDigits: 2,
+                                  })}%`
+                                : "—"
+                            })`}
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {formatMoney(q?.open ?? null, locale)}
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {formatMoney(q?.high ?? null, locale)}
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {formatMoney(q?.low ?? null, locale)}
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {formatMoney(q?.previousClose ?? null, locale)}
                       </td>
                       <td className="px-3 py-3">
                         <Badge tone={stock.is_active ? "green" : "slate"}>
-                          {stock.is_active ? t(locale, "active") : t(locale, "inactive")}
+                          {stock.is_active
+                            ? t(locale, "activeOnSite")
+                            : t(locale, "hiddenInactive")}
                         </Badge>
                       </td>
                       <td className="px-3 py-3">
-                        <Button
-                          variant={stock.is_active ? "secondary" : "primary"}
-                          disabled={busySymbol === stock.symbol}
-                          onClick={() => void toggleRow(stock)}
-                        >
-                          {stock.is_active ? t(locale, "hide") : t(locale, "show")}
-                        </Button>
+                        <ActiveSwitch
+                          active={stock.is_active}
+                          busy={busySymbol === stock.symbol}
+                          onToggle={() => void toggleRow(stock)}
+                          labelOn={t(locale, "activeOnSite")}
+                          labelOff={t(locale, "hiddenInactive")}
+                        />
                       </td>
                     </tr>
                   );

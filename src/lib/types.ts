@@ -1,6 +1,6 @@
 export type Sentiment = "bullish" | "bearish" | "neutral";
 
-/** Exact `stocks` table shape */
+/** Live `stocks` row — keyed by `symbol` */
 export interface Stock {
   id: string | number;
   symbol: string;
@@ -10,7 +10,6 @@ export interface Stock {
   sort_order: number;
 }
 
-/** Exact `stock_notes` table shape */
 export interface StockNote {
   id: string | number;
   symbol: string;
@@ -22,7 +21,6 @@ export interface StockNote {
   updated_at?: string;
 }
 
-/** Exact `news_items_state` table shape */
 export interface NewsItemState {
   id?: string | number;
   news_id: string;
@@ -31,7 +29,6 @@ export interface NewsItemState {
   updated_at?: string;
 }
 
-/** Exact `platform_settings` row — always `id = 1` */
 export interface PlatformSettings {
   id: 1 | number;
   platform_name: string;
@@ -40,13 +37,16 @@ export interface PlatformSettings {
   updated_at?: string;
 }
 
+/** Full Finnhub quote fields used in the admin table */
 export interface MarketQuote {
   symbol: string;
   price: number | null;
   change: number | null;
   percentChange: number | null;
-  high?: number | null;
-  low?: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  previousClose: number | null;
 }
 
 export interface MarketNewsItem {
@@ -58,6 +58,7 @@ export interface MarketNewsItem {
   datetime: number;
   image?: string;
   category?: string;
+  related?: string;
 }
 
 export type AdminSection =

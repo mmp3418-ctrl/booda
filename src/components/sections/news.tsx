@@ -19,7 +19,7 @@ export function NewsSection() {
     let cancelled = false;
     void (async () => {
       setFetching(true);
-      const items = await fetchMarketNews(50);
+      const items = await fetchMarketNews(60);
       if (!cancelled) {
         setMarketNews(items);
         setFetching(false);
@@ -30,19 +30,14 @@ export function NewsSection() {
     };
   }, []);
 
-  const stateById = useMemo(() => {
-    return new Map(newsStates.map((n) => [n.news_id, n]));
-  }, [newsStates]);
+  const stateById = useMemo(() => new Map(newsStates.map((n) => [n.news_id, n])), [newsStates]);
 
   const merged = useMemo(() => {
     return marketNews
-      .map((item) => {
-        const state = stateById.get(item.id);
-        return {
-          ...item,
-          is_hidden: state?.is_hidden ?? false,
-        };
-      })
+      .map((item) => ({
+        ...item,
+        is_hidden: stateById.get(item.id)?.is_hidden ?? false,
+      }))
       .sort((a, b) => b.datetime - a.datetime);
   }, [marketNews, stateById]);
 
@@ -104,15 +99,17 @@ export function NewsSection() {
                     <Badge tone={item.is_hidden ? "slate" : "green"}>
                       {item.is_hidden ? t(locale, "hidden") : t(locale, "visible")}
                     </Badge>
+                    {item.category ? <Badge tone="teal">{item.category}</Badge> : null}
                   </div>
                   {item.summary ? (
-                    <p className="mt-2 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">
+                    <p className="mt-2 line-clamp-3 text-sm text-slate-600 dark:text-slate-300">
                       {item.summary}
                     </p>
                   ) : null}
                   <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
                     <span>{item.source}</span>
                     <span>{formatDate(item.datetime, locale)}</span>
+                    {item.related ? <span className="tabular-nums">{item.related}</span> : null}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
