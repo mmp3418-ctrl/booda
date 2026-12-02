@@ -18,19 +18,42 @@ export function getSupabase(): SupabaseClient {
   return client;
 }
 
-/** Soft-fail helper — never throw raw Supabase errors to the UI. */
+/** Concise UI-safe error text — never dump JSON or local setup instructions. */
 export function softError(err: unknown): string {
-  if (!err) return "Unknown error";
-  if (typeof err === "string") return err;
+  if (!err) return "Request failed";
+  if (typeof err === "string") {
+    return sanitizeMessage(err);
+  }
   if (typeof err === "object" && err !== null) {
-    const e = err as { message?: string; code?: string; hint?: string };
-    if (e.message?.includes("permission denied")) {
-      return "Permission denied — run supabase/setup.sql in the Supabase SQL Editor to grant privileges.";
-    }
-    if (e.message?.includes("relation") && e.message?.includes("does not exist")) {
-      return "Table missing — run supabase/setup.sql in the Supabase SQL Editor.";
-    }
-    return e.message || "Request failed";
+    const e = err as { message?: string; code?: string };
+    return sanitizeMessage(e.message || "Request failed");
   }
   return "Request failed";
+}
+
+function sanitizeMessage(message: string): string {
+  const msg = message.trim();
+  const lower = msg.toLowerCase();
+
+  if (lower.includes("permission denied") || lower.includes("42501")) {
+    return "Database permission error";
+  }
+  if (lower.includes("failed to fetch") || lower.includes("network")) {
+    return "Network error — check your connection";
+  }
+  if (lower.includes("jwt") || lower.includes("unauthorized") || lower.includes("401")) {
+    return "Authentication error";
+  }
+  if (lower.includes("does not exist") && lower.includes("column")) {
+    return "Database schema mismatch";
+  }
+  if (lower.includes("does not exist") && lower.includes("relation")) {
+    return "Database table not found";
+  }
+
+  // Strip verbose PostgREST / SQL noise for the banner
+  return msg
+    .replace(/\s*—\s*run supabase\/setup\.sql.*/i, "")
+    .replace(/\s*Grant the required privileges.*/i, "")
+    .slice(0, 160);
 }

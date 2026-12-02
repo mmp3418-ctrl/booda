@@ -9,7 +9,18 @@ export type SyncResult<T = unknown> = {
   usedFallbackColumns?: boolean;
 };
 
-const OPTIONAL_COLUMNS = ["updated_at", "created_at", "sort_order", "target_price", "sentiment"] as const;
+const OPTIONAL_COLUMNS = [
+  "updated_at",
+  "created_at",
+  "sort_order",
+  "target_price",
+  "sentiment",
+  "exchange",
+  "currency",
+  "usd_to_lyd_rate",
+  "site_title_ar",
+  "site_title_en",
+] as const;
 
 function isMissingColumnError(error: PostgrestError | null): boolean {
   if (!error) return false;
@@ -101,7 +112,7 @@ export async function fetchTableRows(
   return { data: (data || []) as Record<string, unknown>[], error: null };
 }
 
-/** Exact stocks upsert on conflict `symbol`. */
+/** Upsert stock on conflict `symbol` (live PK). */
 export async function upsertStockRow(input: {
   symbol: string;
   name: string;
@@ -116,42 +127,52 @@ export async function upsertStockRow(input: {
     sector: input.sector,
     is_active: input.is_active,
     sort_order: input.sort_order ?? 0,
+    exchange: "US",
+    currency: "USD",
+    updated_at: new Date().toISOString(),
   };
 
   return resilientWrite(async (body) => {
     const { data, error } = await supabase
       .from("stocks")
       .upsert(body, { onConflict: "symbol" })
-      .select("id, symbol, name, sector, is_active, sort_order")
+      .select("symbol, name, sector, is_active, sort_order, exchange, currency, updated_at")
       .maybeSingle();
     return { data, error };
   }, payload);
 }
 
-export async function updateStockActive(id: string | number, is_active: boolean) {
+/** Toggle active by symbol (no `id` column on live stocks table). */
+export async function updateStockActive(symbolOrId: string | number, is_active: boolean) {
   const supabase = getSupabase();
-  const { data, error } = await supabase
-    .from("stocks")
-    .update({ is_active })
-    .eq("id", id)
-    .select("id, symbol, name, sector, is_active, sort_order")
-    .maybeSingle();
-  if (error) return { ok: false as const, error: softError(error) };
-  return { ok: true as const, data };
+  const symbol = String(symbolOrId).toUpperCase();
+  return resilientWrite(async (body) => {
+    const { data, error } = await supabase
+      .from("stocks")
+      .update(body)
+      .eq("symbol", symbol)
+      .select("symbol, name, sector, is_active, sort_order")
+      .maybeSingle();
+    return { data, error };
+  }, { is_active, updated_at: new Date().toISOString() });
 }
 
-export async function bulkUpdateStockActive(ids: Array<string | number>, is_active: boolean) {
+export async function bulkUpdateStockActive(
+  symbolsOrIds: Array<string | number>,
+  is_active: boolean
+) {
   const supabase = getSupabase();
-  const { data, error } = await supabase
-    .from("stocks")
-    .update({ is_active })
-    .in("id", ids)
-    .select("id, symbol, name, sector, is_active, sort_order");
-  if (error) return { ok: false as const, error: softError(error) };
-  return { ok: true as const, data };
+  const symbols = symbolsOrIds.map((s) => String(s).toUpperCase());
+  return resilientWrite(async (body) => {
+    const { data, error } = await supabase
+      .from("stocks")
+      .update(body)
+      .in("symbol", symbols)
+      .select("symbol, name, sector, is_active, sort_order");
+    return { data, error };
+  }, { is_active, updated_at: new Date().toISOString() });
 }
 
-/** Exact stock_notes insert: symbol, title, content, sentiment, target_price */
 export async function insertNoteRow(input: {
   symbol: string;
   title: string;
@@ -172,7 +193,7 @@ export async function insertNoteRow(input: {
     const { data, error } = await supabase
       .from("stock_notes")
       .insert(body)
-      .select("id, symbol, title, content, sentiment, target_price, created_at, updated_at")
+      .select("*")
       .maybeSingle();
     return { data, error };
   }, payload);
@@ -200,7 +221,7 @@ export async function updateNoteRow(
       .from("stock_notes")
       .update(body)
       .eq("id", id)
-      .select("id, symbol, title, content, sentiment, target_price, created_at, updated_at")
+      .select("*")
       .maybeSingle();
     return { data, error };
   }, payload);
@@ -213,10 +234,7 @@ export async function deleteNoteRow(id: string | number) {
   return { ok: true as const };
 }
 
-/**
- * Exact news_items_state upsert:
- * .upsert({ news_id, headline, is_hidden, updated_at }, { onConflict: 'news_id' })
- */
+/** Upsert news moderation state on conflict `news_id`. */
 export async function upsertNewsStateRow(input: {
   news_id: string;
   headline: string;
@@ -234,15 +252,15 @@ export async function upsertNewsStateRow(input: {
     const { data, error } = await supabase
       .from("news_items_state")
       .upsert(body, { onConflict: "news_id" })
-      .select("id, news_id, headline, is_hidden, updated_at")
+      .select("news_id, headline, is_hidden, updated_at")
       .maybeSingle();
     return { data, error };
   }, payload);
 }
 
 /**
- * Exact platform_settings upsert:
- * .upsert({ id: 1, platform_name, usd_to_lyd, news_enabled, updated_at }, { onConflict: 'id' })
+ * Upsert platform settings.
+ * Live DB uses text ids (`"1"` and `"default"`). Prefer id `"1"`.
  */
 export async function savePlatformSettings(input: {
   platform_name: string;
@@ -250,42 +268,59 @@ export async function savePlatformSettings(input: {
   news_enabled: boolean;
 }) {
   const supabase = getSupabase();
-  const payload = {
-    id: PLATFORM_SETTINGS_ID,
+  const updated_at = new Date().toISOString();
+  const payload: Record<string, unknown> = {
+    id: String(PLATFORM_SETTINGS_ID),
     platform_name: input.platform_name,
     usd_to_lyd: input.usd_to_lyd,
+    usd_to_lyd_rate: input.usd_to_lyd,
     news_enabled: input.news_enabled,
-    updated_at: new Date().toISOString(),
+    updated_at,
   };
 
-  const { data, error } = await supabase
-    .from("platform_settings")
-    .upsert(payload, { onConflict: "id" })
-    .select("id, platform_name, usd_to_lyd, news_enabled, updated_at")
-    .maybeSingle();
+  const result = await resilientWrite(async (body) => {
+    const { data, error } = await supabase
+      .from("platform_settings")
+      .upsert(body, { onConflict: "id" })
+      .select("*")
+      .maybeSingle();
+    return { data, error };
+  }, payload);
 
-  if (error) return { ok: false as const, error: softError(error) };
-  return { ok: true as const, data };
+  // Keep legacy `default` row in sync when present (Main Website may read it)
+  if (result.ok) {
+    await supabase
+      .from("platform_settings")
+      .update({
+        platform_name: input.platform_name,
+        usd_to_lyd: input.usd_to_lyd,
+        usd_to_lyd_rate: input.usd_to_lyd,
+        news_enabled: input.news_enabled,
+        updated_at,
+      })
+      .eq("id", "default");
+  }
+
+  return result;
 }
 
 export async function fetchPlatformSettingsRow() {
   const supabase = getSupabase();
-  const { data, error } = await supabase
-    .from("platform_settings")
-    .select("id, platform_name, usd_to_lyd, news_enabled, updated_at")
-    .eq("id", PLATFORM_SETTINGS_ID)
-    .maybeSingle();
 
-  if (error) {
-    // Fallback: first row if id typing differs
-    const fallback = await supabase
+  // Prefer canonical id "1", then numeric 1, then "default"
+  for (const id of [String(PLATFORM_SETTINGS_ID), PLATFORM_SETTINGS_ID, "default"] as const) {
+    const { data, error } = await supabase
       .from("platform_settings")
-      .select("id, platform_name, usd_to_lyd, news_enabled, updated_at")
-      .limit(1)
+      .select("*")
+      .eq("id", id)
       .maybeSingle();
-    if (fallback.error) return { data: null, error: softError(error) };
-    return { data: fallback.data as Record<string, unknown> | null, error: null };
+
+    if (!error && data) {
+      return { data: data as Record<string, unknown>, error: null };
+    }
   }
 
-  return { data: data as Record<string, unknown> | null, error: null };
+  const fallback = await supabase.from("platform_settings").select("*").limit(1).maybeSingle();
+  if (fallback.error) return { data: null, error: softError(fallback.error) };
+  return { data: (fallback.data as Record<string, unknown> | null) ?? null, error: null };
 }

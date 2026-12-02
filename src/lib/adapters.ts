@@ -1,4 +1,11 @@
-import { PLATFORM_SETTINGS_ID, type NewsItemState, type PlatformSettings, type Sentiment, type Stock, type StockNote } from "./types";
+import {
+  PLATFORM_SETTINGS_ID,
+  type NewsItemState,
+  type PlatformSettings,
+  type Sentiment,
+  type Stock,
+  type StockNote,
+} from "./types";
 
 function asString(v: unknown, fallback = ""): string {
   if (v == null) return fallback;
@@ -24,11 +31,13 @@ function asSentiment(v: unknown): Sentiment | string {
   return s || "neutral";
 }
 
+/** Live `stocks` table uses `symbol` as the primary key (no `id` column). */
 export function adaptStock(row: Record<string, unknown>): Stock {
+  const symbol = asString(row.symbol || row.ticker).toUpperCase();
   return {
-    id: (row.id as string | number) ?? asString(row.symbol),
-    symbol: asString(row.symbol || row.ticker).toUpperCase(),
-    name: asString(row.name || row.company_name, asString(row.symbol)),
+    id: symbol,
+    symbol,
+    name: asString(row.name || row.company_name, symbol),
     sector: asString(row.sector || row.industry, "General"),
     is_active: asBool(row.is_active ?? row.active ?? row.enabled, false),
     sort_order: asNumber(row.sort_order ?? row.order, 0) ?? 0,
@@ -64,13 +73,18 @@ export function adaptNewsState(row: Record<string, unknown>): NewsItemState {
 }
 
 export function adaptSettings(row: Record<string, unknown>): PlatformSettings {
+  const rate =
+    asNumber(row.usd_to_lyd, null) ??
+    asNumber(row.usd_to_lyd_rate, null) ??
+    7.5;
+
   return {
     id: PLATFORM_SETTINGS_ID,
     platform_name: asString(
-      row.platform_name || row.site_name || row.name,
+      row.platform_name || row.site_title_ar || row.site_name || row.name,
       "منصة البورصة"
     ),
-    usd_to_lyd: asNumber(row.usd_to_lyd ?? row.exchange_rate, 7.5) ?? 7.5,
+    usd_to_lyd: rate,
     news_enabled: asBool(row.news_enabled ?? row.enable_news, false),
     updated_at: row.updated_at ? asString(row.updated_at) : undefined,
   };

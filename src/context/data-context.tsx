@@ -150,7 +150,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
-    const warnings: string[] = [];
+    const errors: string[] = [];
+    let okCount = 0;
 
     try {
       const [stocksRes, notesRes, newsRes, settingsRes] = await Promise.all([
@@ -160,23 +161,41 @@ export function DataProvider({ children }: { children: ReactNode }) {
         fetchPlatformSettingsRow(),
       ]);
 
-      if (stocksRes.error) warnings.push(stocksRes.error);
-      else setStocks(stocksRes.data.map(adaptStock));
+      // Empty arrays are valid connected responses
+      if (stocksRes.error) errors.push(stocksRes.error);
+      else {
+        setStocks(stocksRes.data.map(adaptStock));
+        okCount += 1;
+      }
 
-      if (notesRes.error) warnings.push(notesRes.error);
-      else setNotes(notesRes.data.map(adaptNote));
+      if (notesRes.error) errors.push(notesRes.error);
+      else {
+        setNotes(notesRes.data.map(adaptNote));
+        okCount += 1;
+      }
 
-      if (newsRes.error) warnings.push(newsRes.error);
-      else setNewsStates(newsRes.data.map(adaptNewsState));
+      if (newsRes.error) errors.push(newsRes.error);
+      else {
+        setNewsStates(newsRes.data.map(adaptNewsState));
+        okCount += 1;
+      }
 
-      if (settingsRes.error) warnings.push(settingsRes.error);
-      else if (settingsRes.data) setSettings(adaptSettings(settingsRes.data));
-      else setSettings(DEFAULT_SETTINGS);
+      if (settingsRes.error) errors.push(settingsRes.error);
+      else {
+        setSettings(settingsRes.data ? adaptSettings(settingsRes.data) : DEFAULT_SETTINGS);
+        okCount += 1;
+      }
 
-      setSoftWarning(warnings.length ? warnings[0] : null);
-      setStatus(warnings.length === 4 ? "error" : "connected");
+      if (okCount > 0) {
+        setStatus("connected");
+        // Only surface a banner when something actually failed alongside successful queries
+        setSoftWarning(errors.length ? errors[0] : null);
+      } else {
+        setStatus("error");
+        setSoftWarning(errors[0] || "Could not reach Supabase");
+      }
     } catch (err) {
-      setSoftWarning(err instanceof Error ? err.message : "Could not sync with Supabase");
+      setSoftWarning(err instanceof Error ? err.message : "Network error — check your connection");
       setStatus("error");
     } finally {
       setLoading(false);
@@ -282,10 +301,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
       )
       .subscribe((s) => {
+        // Data queries own connected/error state; Realtime only upgrades or soft-reconnects
         if (s === "SUBSCRIBED") setStatus("connected");
-        else if (s === "CHANNEL_ERROR") setStatus("error");
-        else if (s === "TIMED_OUT") setStatus("reconnecting");
-        else if (s === "CLOSED") setStatus("idle");
+        else if (s === "TIMED_OUT") setStatus((prev) => (prev === "connected" ? "connected" : "reconnecting"));
+        else if (s === "CHANNEL_ERROR") setStatus((prev) => (prev === "connected" ? "connected" : "reconnecting"));
       });
 
     return () => {
