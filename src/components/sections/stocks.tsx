@@ -32,7 +32,7 @@ type HubStock = {
   name: string;
   sector: string;
   is_active: boolean;
-  inSupabase: boolean;
+  onPlatform: boolean;
   sort_order: number;
 };
 
@@ -137,7 +137,7 @@ export function StocksSection() {
         name: c.name,
         sector: c.sector,
         is_active: false,
-        inSupabase: false,
+        onPlatform: false,
         sort_order: 0,
       });
     }
@@ -151,7 +151,7 @@ export function StocksSection() {
           name: c.name,
           sector: c.sector || "General",
           is_active: false,
-          inSupabase: false,
+          onPlatform: false,
           sort_order: 0,
         });
       }
@@ -166,7 +166,7 @@ export function StocksSection() {
         name: s.name || prev?.name || sym,
         sector: s.sector || prev?.sector || "General",
         is_active: !!s.is_active,
-        inSupabase: true,
+        onPlatform: true,
         sort_order: s.sort_order ?? 0,
       });
     }

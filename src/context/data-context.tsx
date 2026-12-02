@@ -187,7 +187,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : softError(err);
-      setSoftWarning(message || "Network error — check your connection");
+      setSoftWarning(message || softError("network"));
       setStatus("error");
     } finally {
       setLoading(false);

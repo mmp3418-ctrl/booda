@@ -36,7 +36,7 @@ export function OverviewSection() {
         <StatCard
           label={t(locale, "activeStocks")}
           value={activeCount}
-          hint={`${stocks.length} ${locale === "ar" ? "في Supabase" : "in Supabase"}`}
+          hint={`${stocks.length} ${t(locale, "catalogHint")}`}
           accent="teal"
           icon={<Icons.chart />}
         />

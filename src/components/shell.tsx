@@ -86,7 +86,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300">
-                  Admin Control
+                  {t(locale, "controlRoom")}
                 </p>
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
                   {t(locale, section)}

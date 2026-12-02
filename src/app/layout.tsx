@@ -26,8 +26,8 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "لوحة تحكم البورصة | Stock Admin Dashboard",
-  description: "Standalone admin dashboard for the financial & stock market platform",
+  title: "لوحة تحكم البورصة | Market Control Desk",
+  description: "Financial news portal and brokerage platform control desk",
 };
 
 export default function RootLayout({
