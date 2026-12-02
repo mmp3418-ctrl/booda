@@ -1,6 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  createColumnHelper,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
+import { Plus, Search } from "lucide-react";
 import { useData } from "@/context/data-context";
 import { useUi } from "@/context/ui-context";
 import { MARKET_CATALOG } from "@/lib/catalog";
@@ -13,7 +21,10 @@ import {
   lookupSymbol,
 } from "@/lib/market";
 import type { MarketQuote } from "@/lib/types";
+import { stockFormSchema, type StockFormValues } from "@/lib/validators";
+import { cn } from "@/lib/utils";
 import {
+  ActiveSwitch,
   Badge,
   Button,
   Card,
@@ -21,7 +32,6 @@ import {
   Input,
   SectionHeader,
   Select,
-  cn,
 } from "../ui";
 
 type FilterMode = "all" | "active" | "inactive";
@@ -36,80 +46,33 @@ type HubStock = {
   sort_order: number;
 };
 
-function ActiveSwitch({
-  active,
-  busy,
-  onToggle,
-  labelOn,
-  labelOff,
-}: {
-  active: boolean;
-  busy: boolean;
-  onToggle: () => void;
-  labelOn: string;
-  labelOff: string;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={onToggle}
-      className={cn(
-        "inline-flex min-w-[148px] items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition",
-        active
-          ? "bg-teal-600 text-white hover:bg-teal-700 dark:bg-teal-500"
-          : "bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200",
-        busy && "opacity-60"
-      )}
-      title={active ? labelOff : labelOn}
-    >
-      <span
-        className={cn(
-          "relative h-5 w-9 shrink-0 rounded-full transition",
-          active ? "bg-white/30" : "bg-slate-400/50 dark:bg-slate-600"
-        )}
-      >
-        <span
-          className={cn(
-            "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition",
-            active ? "start-4" : "start-0.5"
-          )}
-        />
-      </span>
-      <span className="truncate">{active ? labelOn : labelOff}</span>
-    </button>
-  );
-}
+const features = tableFeatures({});
+const helper = createColumnHelper<typeof features, HubStock>();
 
 export function StocksSection() {
   const { locale } = useUi();
-  const {
-    stocks,
-    settings,
-    upsertStock,
-    setStockEnabled,
-    bulkSetSymbolsActive,
-    loading,
-  } = useData();
+  const { stocks, settings, upsertStock, setStockEnabled, bulkSetSymbolsActive, loading } =
+    useData();
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterMode>("all");
   const [sector, setSector] = useState("all");
-  const [selected, setSelected] = useState<string[]>([]);
   const [quotes, setQuotes] = useState<Record<string, MarketQuote>>({});
   const [extraCatalog, setExtraCatalog] = useState<
     Array<{ symbol: string; name: string; sector: string }>
   >([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
-  const [symbol, setSymbol] = useState("");
-  const [name, setName] = useState("");
-  const [newSector, setNewSector] = useState("Technology");
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupResults, setLookupResults] = useState<
     Array<{ symbol: string; description: string; type: string }>
   >([]);
   const [previewQuote, setPreviewQuote] = useState<MarketQuote | null>(null);
   const [busySymbol, setBusySymbol] = useState<string | null>(null);
+
+  const form = useForm<StockFormValues>({
+    resolver: zodResolver(stockFormSchema),
+    defaultValues: { symbol: "", name: "", sector: "Technology" },
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -128,7 +91,6 @@ export function StocksSection() {
 
   const hubRows = useMemo<HubStock[]>(() => {
     const map = new Map<string, HubStock>();
-
     for (const c of MARKET_CATALOG) {
       const sym = c.symbol.trim().toUpperCase();
       map.set(sym, {
@@ -141,7 +103,6 @@ export function StocksSection() {
         sort_order: 0,
       });
     }
-
     for (const c of extraCatalog) {
       const sym = c.symbol.trim().toUpperCase();
       if (!map.has(sym)) {
@@ -156,7 +117,6 @@ export function StocksSection() {
         });
       }
     }
-
     for (const s of stocks) {
       const sym = s.symbol.trim().toUpperCase();
       const prev = map.get(sym);
@@ -170,7 +130,6 @@ export function StocksSection() {
         sort_order: s.sort_order ?? 0,
       });
     }
-
     return Array.from(map.values()).sort((a, b) => {
       if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
       if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
@@ -179,10 +138,7 @@ export function StocksSection() {
   }, [stocks, extraCatalog]);
 
   const sectors = useMemo(
-    () => [
-      "all",
-      ...Array.from(new Set(hubRows.map((s) => s.sector).filter(Boolean))).sort(),
-    ],
+    () => ["all", ...Array.from(new Set(hubRows.map((s) => s.sector).filter(Boolean))).sort()],
     [hubRows]
   );
 
@@ -201,7 +157,6 @@ export function StocksSection() {
     });
   }, [hubRows, query, filter, sector]);
 
-  // Debounced full quotes for visible rows + active stocks (cached in market layer)
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -223,47 +178,6 @@ export function StocksSection() {
     };
   }, [filtered, stocks]);
 
-  async function handleLookup() {
-    const q = symbol.trim() || query.trim();
-    if (!q) return;
-    setLookupBusy(true);
-    try {
-      const results = await lookupSymbol(q);
-      setLookupResults(results);
-      const upper = q.trim().toUpperCase();
-      const profile = await fetchCompanyProfile(upper);
-      if (profile) {
-        setSymbol(upper);
-        setName(profile.name);
-        setNewSector(profile.sector || "General");
-      } else if (!symbol.trim()) {
-        setSymbol(upper);
-      }
-      const quote = await fetchQuotes([upper]);
-      setPreviewQuote(quote[upper] || null);
-    } finally {
-      setLookupBusy(false);
-    }
-  }
-
-  async function handleAdd(enable = true) {
-    const sym = symbol.trim().toUpperCase();
-    if (!sym) return;
-    const ok = await upsertStock({
-      symbol: sym,
-      name: name.trim() || sym,
-      sector: newSector.trim() || "General",
-      is_active: enable,
-      sort_order: stocks.length + 1,
-    });
-    if (ok) {
-      setSymbol("");
-      setName("");
-      setLookupResults([]);
-      setPreviewQuote(null);
-    }
-  }
-
   async function toggleRow(row: HubStock) {
     setBusySymbol(row.symbol);
     await setStockEnabled({
@@ -276,32 +190,173 @@ export function StocksSection() {
     setBusySymbol(null);
   }
 
-  function toggleSelect(symbolKey: string) {
-    setSelected((prev) =>
-      prev.includes(symbolKey) ? prev.filter((x) => x !== symbolKey) : [...prev, symbolKey]
-    );
+  const columns = useMemo(
+    () =>
+      helper.columns([
+        helper.accessor("symbol", {
+          header: t(locale, "symbol"),
+          cell: ({ row }) => (
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {row.original.symbol}
+            </span>
+          ),
+        }),
+        helper.accessor("name", { header: t(locale, "companyName") }),
+        helper.accessor("sector", { header: t(locale, "sector") }),
+        helper.display({
+          id: "priceUsd",
+          header: t(locale, "priceUsd"),
+          cell: ({ row }) => (
+            <span className="font-mono-nums">
+              {formatMoney(quotes[row.original.symbol]?.price ?? null, locale)}
+            </span>
+          ),
+        }),
+        helper.display({
+          id: "priceLyd",
+          header: t(locale, "priceLyd"),
+          cell: ({ row }) => {
+            const usd = quotes[row.original.symbol]?.price;
+            const lyd = usd != null ? usd * settings.usd_to_lyd : null;
+            return (
+              <span className="font-mono-nums">
+                {formatNumber(lyd, locale, { minimumFractionDigits: 2 })}
+              </span>
+            );
+          },
+        }),
+        helper.display({
+          id: "change",
+          header: t(locale, "change"),
+          cell: ({ row }) => {
+            const q = quotes[row.original.symbol];
+            const pct = q?.percentChange;
+            const chg = q?.change;
+            return (
+              <span
+                className={cn(
+                  "font-mono-nums",
+                  pct == null
+                    ? ""
+                    : pct >= 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-red-600 dark:text-red-400"
+                )}
+              >
+                {chg == null && pct == null
+                  ? "—"
+                  : `${chg != null ? `${chg >= 0 ? "+" : ""}${formatNumber(chg, locale, { maximumFractionDigits: 2 })}` : "—"} (${
+                      pct != null
+                        ? `${pct >= 0 ? "+" : ""}${formatNumber(pct, locale, { maximumFractionDigits: 2 })}%`
+                        : "—"
+                    })`}
+              </span>
+            );
+          },
+        }),
+        helper.display({
+          id: "ohlc",
+          header: `${t(locale, "open")} / ${t(locale, "high")} / ${t(locale, "low")}`,
+          cell: ({ row }) => {
+            const q = quotes[row.original.symbol];
+            return (
+              <span className="font-mono-nums text-xs text-slate-600 dark:text-slate-300">
+                {formatMoney(q?.open ?? null, locale)} · {formatMoney(q?.high ?? null, locale)} ·{" "}
+                {formatMoney(q?.low ?? null, locale)}
+              </span>
+            );
+          },
+        }),
+        helper.display({
+          id: "status",
+          header: t(locale, "status"),
+          cell: ({ row }) => (
+            <Badge tone={row.original.is_active ? "green" : "slate"}>
+              {row.original.is_active ? t(locale, "activeOnSite") : t(locale, "hiddenInactive")}
+            </Badge>
+          ),
+        }),
+        helper.display({
+          id: "toggle",
+          header: t(locale, "toggleActive"),
+          cell: ({ row }) => (
+            <ActiveSwitch
+              checked={row.original.is_active}
+              disabled={busySymbol === row.original.symbol}
+              onCheckedChange={() => void toggleRow(row.original)}
+              labelOn={t(locale, "activeOnSite")}
+              labelOff={t(locale, "hiddenInactive")}
+            />
+          ),
+        }),
+      ]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale, quotes, settings.usd_to_lyd, busySymbol]
+  );
+
+  const table = useTable({
+    features,
+    columns,
+    data: filtered,
+  });
+
+  async function handleLookup() {
+    const q = form.getValues("symbol") || query;
+    if (!q.trim()) return;
+    setLookupBusy(true);
+    try {
+      const results = await lookupSymbol(q);
+      setLookupResults(results);
+      const upper = q.trim().toUpperCase();
+      const profile = await fetchCompanyProfile(upper);
+      if (profile) {
+        form.setValue("symbol", upper);
+        form.setValue("name", profile.name);
+        form.setValue("sector", profile.sector || "General");
+      } else {
+        form.setValue("symbol", upper);
+      }
+      const quote = await fetchQuotes([upper]);
+      setPreviewQuote(quote[upper] || null);
+    } finally {
+      setLookupBusy(false);
+    }
   }
 
-  const selectedRows = filtered.filter((r) => selected.includes(r.symbol));
+  async function onSubmit(values: StockFormValues) {
+    const ok = await upsertStock({
+      symbol: values.symbol.trim().toUpperCase(),
+      name: values.name.trim(),
+      sector: values.sector.trim(),
+      is_active: true,
+      sort_order: stocks.length + 1,
+    });
+    if (ok) {
+      form.reset({ symbol: "", name: "", sector: "Technology" });
+      setLookupResults([]);
+      setPreviewQuote(null);
+    }
+  }
+
   const activeCount = hubRows.filter((s) => s.is_active).length;
 
   return (
-    <div>
+    <div className="min-w-0">
       <SectionHeader
         title={t(locale, "stocks")}
         description={
           catalogLoading
             ? t(locale, "loading")
-            : `${hubRows.length} · ${activeCount} ${t(locale, "activeOnSite")}`
+            : `${hubRows.length} · ${activeCount} ${t(locale, "activeStocks")}`
         }
         actions={
           <>
             <Button
               variant="primary"
-              disabled={!selectedRows.length}
+              size="sm"
               onClick={() =>
                 void bulkSetSymbolsActive(
-                  selectedRows.map((r) => ({
+                  filtered.filter((r) => r.is_active === false).slice(0, 20).map((r) => ({
                     symbol: r.symbol,
                     name: r.name,
                     sector: r.sector,
@@ -314,10 +369,10 @@ export function StocksSection() {
             </Button>
             <Button
               variant="orange"
-              disabled={!selectedRows.length}
+              size="sm"
               onClick={() =>
                 void bulkSetSymbolsActive(
-                  selectedRows.map((r) => ({
+                  filtered.filter((r) => r.is_active).slice(0, 20).map((r) => ({
                     symbol: r.symbol,
                     name: r.name,
                     sector: r.sector,
@@ -333,30 +388,34 @@ export function StocksSection() {
       />
 
       <Card className="mb-5">
-        <div className="grid gap-3 lg:grid-cols-[1.2fr_1fr_1fr_auto]">
-          <Input
-            value={symbol}
-            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-            placeholder={t(locale, "symbol")}
-          />
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t(locale, "companyName")}
-          />
-          <Input
-            value={newSector}
-            onChange={(e) => setNewSector(e.target.value)}
-            placeholder={t(locale, "sector")}
-          />
+        <form
+          className="grid min-w-0 gap-3 lg:grid-cols-[1.1fr_1fr_1fr_auto]"
+          onSubmit={form.handleSubmit((v) => void onSubmit(v))}
+        >
+          <Input placeholder={t(locale, "symbol")} {...form.register("symbol")} />
+          <Input placeholder={t(locale, "companyName")} {...form.register("name")} />
+          <Input placeholder={t(locale, "sector")} {...form.register("sector")} />
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => void handleLookup()} disabled={lookupBusy}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void handleLookup()}
+              disabled={lookupBusy}
+            >
+              <Search className="h-4 w-4" />
               {t(locale, "lookup")}
             </Button>
-            <Button onClick={() => void handleAdd(true)}>{t(locale, "addStock")}</Button>
+            <Button type="submit">
+              <Plus className="h-4 w-4" />
+              {t(locale, "addStock")}
+            </Button>
           </div>
-        </div>
-
+        </form>
+        {(form.formState.errors.symbol || form.formState.errors.name) && (
+          <p className="mt-2 text-xs text-red-600 dark:text-red-300">
+            {form.formState.errors.symbol?.message || form.formState.errors.name?.message}
+          </p>
+        )}
         {previewQuote?.price != null ? (
           <div className="mt-3 flex flex-wrap gap-4 text-sm">
             <span>
@@ -371,34 +430,24 @@ export function StocksSection() {
                 })}
               </strong>
             </span>
-            {previewQuote.percentChange != null ? (
-              <span
-                className={`font-mono-nums ${
-                  previewQuote.percentChange >= 0 ? "text-emerald-600" : "text-red-600"
-                }`}
-              >
-                {previewQuote.percentChange >= 0 ? "+" : ""}
-                {formatNumber(previewQuote.percentChange, locale, { maximumFractionDigits: 2 })}%
-              </span>
-            ) : null}
           </div>
         ) : null}
-
         {lookupResults.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {lookupResults.map((r) => (
               <button
                 key={r.symbol}
+                type="button"
                 className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs hover:border-teal-500 dark:border-slate-700"
                 onClick={() => {
                   const sym = r.symbol.trim().toUpperCase();
-                  setSymbol(sym);
-                  setName(r.description);
+                  form.setValue("symbol", sym);
+                  form.setValue("name", r.description);
                   void (async () => {
                     const profile = await fetchCompanyProfile(sym);
                     if (profile) {
-                      setName(profile.name);
-                      setNewSector(profile.sector);
+                      form.setValue("name", profile.name);
+                      form.setValue("sector", profile.sector);
                     }
                     const quote = await fetchQuotes([sym]);
                     setPreviewQuote(quote[sym] || null);
@@ -413,7 +462,7 @@ export function StocksSection() {
         ) : null}
       </Card>
 
-      <div className="mb-4 grid gap-3 md:grid-cols-[1.4fr_1fr_1fr]">
+      <div className="mb-4 grid min-w-0 gap-3 md:grid-cols-[1.4fr_1fr_1fr]">
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -442,114 +491,36 @@ export function StocksSection() {
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 text-slate-500 dark:bg-slate-900/80 dark:text-slate-400">
-                <tr>
-                  <th className="px-3 py-3 text-start font-medium">
-                    <input
-                      type="checkbox"
-                      checked={
-                        filtered.length > 0 &&
-                        filtered.every((s) => selected.includes(s.symbol))
-                      }
-                      onChange={(e) =>
-                        setSelected(e.target.checked ? filtered.map((s) => s.symbol) : [])
-                      }
-                    />
-                  </th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "symbol")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "companyName")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "sector")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "priceUsd")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "priceLyd")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "change")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "open")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "high")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "low")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "prevClose")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "status")}</th>
-                  <th className="px-3 py-3 text-start font-medium">{t(locale, "toggleActive")}</th>
-                </tr>
+                {table.getHeaderGroups().map((group) => (
+                  <tr key={group.id}>
+                    {group.headers.map((header) => (
+                      <th key={header.id} className="px-3 py-3 text-start font-medium">
+                        {header.isPlaceholder ? null : (
+                          <table.FlexRender header={header} />
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
               </thead>
               <tbody>
-                {filtered.map((stock) => {
-                  const q = quotes[stock.symbol];
-                  const usd = q?.price ?? null;
-                  const lyd = usd != null ? usd * settings.usd_to_lyd : null;
-                  const pct = q?.percentChange ?? null;
-                  const chg = q?.change ?? null;
-                  return (
-                    <tr
-                      key={stock.key}
-                      className={cn(
-                        "border-t border-slate-100 dark:border-slate-800",
-                        stock.is_active
-                          ? "bg-teal-50/50 dark:bg-teal-950/20"
-                          : "bg-white/70 dark:bg-slate-950/40"
-                      )}
-                    >
-                      <td className="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(stock.symbol)}
-                          onChange={() => toggleSelect(stock.symbol)}
-                        />
+                {table.getRowModel().rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    className={cn(
+                      "border-t border-slate-100 dark:border-slate-800",
+                      row.original.is_active
+                        ? "bg-teal-50/50 dark:bg-teal-950/20"
+                        : "bg-white/70 dark:bg-slate-950/40"
+                    )}
+                  >
+                    {row.getAllCells().map((cell) => (
+                      <td key={cell.id} className="px-3 py-3 text-slate-800 dark:text-slate-100">
+                        <table.FlexRender cell={cell} />
                       </td>
-                      <td className="px-3 py-3 font-semibold">{stock.symbol}</td>
-                      <td className="px-3 py-3">{stock.name}</td>
-                      <td className="px-3 py-3">{stock.sector}</td>
-                      <td className="px-3 py-3 font-mono-nums">{formatMoney(usd, locale)}</td>
-                      <td className="px-3 py-3 font-mono-nums">
-                        {formatNumber(lyd, locale, { minimumFractionDigits: 2 })}
-                      </td>
-                      <td
-                        className={`px-3 py-3 font-mono-nums ${
-                          pct == null
-                            ? ""
-                            : pct >= 0
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-red-600 dark:text-red-400"
-                        }`}
-                      >
-                        {chg == null && pct == null
-                          ? "—"
-                          : `${chg != null ? (chg >= 0 ? "+" : "") + formatNumber(chg, locale, { maximumFractionDigits: 2 }) : "—"} (${
-                              pct != null
-                                ? `${pct >= 0 ? "+" : ""}${formatNumber(pct, locale, {
-                                    maximumFractionDigits: 2,
-                                  })}%`
-                                : "—"
-                            })`}
-                      </td>
-                      <td className="px-3 py-3 font-mono-nums">
-                        {formatMoney(q?.open ?? null, locale)}
-                      </td>
-                      <td className="px-3 py-3 font-mono-nums">
-                        {formatMoney(q?.high ?? null, locale)}
-                      </td>
-                      <td className="px-3 py-3 font-mono-nums">
-                        {formatMoney(q?.low ?? null, locale)}
-                      </td>
-                      <td className="px-3 py-3 font-mono-nums">
-                        {formatMoney(q?.previousClose ?? null, locale)}
-                      </td>
-                      <td className="px-3 py-3">
-                        <Badge tone={stock.is_active ? "green" : "slate"}>
-                          {stock.is_active
-                            ? t(locale, "activeOnSite")
-                            : t(locale, "hiddenInactive")}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-3">
-                        <ActiveSwitch
-                          active={stock.is_active}
-                          busy={busySymbol === stock.symbol}
-                          onToggle={() => void toggleRow(stock)}
-                          labelOn={t(locale, "activeOnSite")}
-                          labelOff={t(locale, "hiddenInactive")}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
+                    ))}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

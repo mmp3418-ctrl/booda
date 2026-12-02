@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Sans_Arabic } from "next/font/google";
-import { DataProvider } from "@/context/data-context";
-import { UiProvider } from "@/context/ui-context";
+import { Providers } from "@/components/providers";
 import "./globals.css";
 
 const plexArabic = IBM_Plex_Sans_Arabic({
@@ -43,9 +42,7 @@ export default function RootLayout({
       className={`${plexArabic.variable} ${plexSans.variable} ${plexMono.variable}`}
     >
       <body className={`${plexArabic.className} antialiased`}>
-        <UiProvider>
-          <DataProvider>{children}</DataProvider>
-        </UiProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

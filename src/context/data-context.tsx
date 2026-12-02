@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
 import { useUi } from "@/context/ui-context";
 import {
   adaptNewsState,
@@ -142,8 +143,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ? t(localeRef.current, keyOrText as TranslationKey)
       : keyOrText;
     setFeedback({ tone, text });
+    if (tone === "success") toast.success(text);
+    else if (tone === "error") toast.error(text);
+    else toast.message(text);
     if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
-    feedbackTimer.current = setTimeout(() => setFeedback(null), 3200);
+    feedbackTimer.current = setTimeout(() => setFeedback(null), 2800);
   }, []);
 
   const clearMessage = useCallback(() => setFeedback(null), []);

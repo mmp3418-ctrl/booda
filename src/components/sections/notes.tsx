@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useData } from "@/context/data-context";
 import { useUi } from "@/context/ui-context";
 import { MARKET_CATALOG } from "@/lib/catalog";
 import { formatDate, formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { StockNote } from "@/lib/types";
+import { noteFormSchema, parseOptionalPrice, type NoteFormValues } from "@/lib/validators";
 import {
   Badge,
   Button,
@@ -18,25 +21,25 @@ import {
   Textarea,
 } from "../ui";
 
-const emptyForm = {
-  title: "",
-  content: "",
-  sentiment: "neutral",
-  target_price: "",
-};
-
 export function NotesSection() {
   const { locale } = useUi();
   const { stocks, notes, createNote, updateNote, deleteNote } = useData();
   const [symbol, setSymbol] = useState("");
-  const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<StockNote | null>(null);
+
+  const form = useForm<NoteFormValues>({
+    resolver: zodResolver(noteFormSchema),
+    defaultValues: {
+      title: "",
+      content: "",
+      sentiment: "neutral",
+      target_price: "",
+    },
+  });
 
   const symbolOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of MARKET_CATALOG) {
-      map.set(c.symbol, `${c.symbol} — ${c.name}`);
-    }
+    for (const c of MARKET_CATALOG) map.set(c.symbol, `${c.symbol} — ${c.name}`);
     for (const s of stocks) {
       map.set(s.symbol.toUpperCase(), `${s.symbol.toUpperCase()} — ${s.name}`);
     }
@@ -56,44 +59,6 @@ export function NotesSection() {
     [notes, activeSymbol]
   );
 
-  async function handleSubmit() {
-    if (!activeSymbol || !form.title.trim() || !form.content.trim()) return;
-    const target = form.target_price.trim() === "" ? null : Number(form.target_price);
-
-    if (editing) {
-      const ok = await updateNote(editing.id, {
-        title: form.title,
-        content: form.content,
-        sentiment: form.sentiment,
-        target_price: Number.isFinite(target as number) ? target : null,
-      });
-      if (ok) {
-        setEditing(null);
-        setForm(emptyForm);
-      }
-      return;
-    }
-
-    const ok = await createNote({
-      symbol: activeSymbol,
-      title: form.title,
-      content: form.content,
-      sentiment: form.sentiment,
-      target_price: Number.isFinite(target as number) ? target : null,
-    });
-    if (ok) setForm(emptyForm);
-  }
-
-  function startEdit(note: StockNote) {
-    setEditing(note);
-    setForm({
-      title: note.title,
-      content: note.content,
-      sentiment: String(note.sentiment || "neutral"),
-      target_price: note.target_price != null ? String(note.target_price) : "",
-    });
-  }
-
   function sentimentTone(s: string): "green" | "red" | "slate" {
     const v = s.toLowerCase();
     if (v === "bullish") return "green";
@@ -108,15 +73,50 @@ export function NotesSection() {
     return t(locale, "neutral");
   }
 
+  async function onSubmit(values: NoteFormValues) {
+    if (!activeSymbol) return;
+    const target = parseOptionalPrice(values.target_price);
+    if (editing) {
+      const ok = await updateNote(editing.id, {
+        title: values.title,
+        content: values.content,
+        sentiment: values.sentiment,
+        target_price: target,
+      });
+      if (ok) {
+        setEditing(null);
+        form.reset({ title: "", content: "", sentiment: "neutral", target_price: "" });
+      }
+      return;
+    }
+    const ok = await createNote({
+      symbol: activeSymbol,
+      title: values.title,
+      content: values.content,
+      sentiment: values.sentiment,
+      target_price: target,
+    });
+    if (ok) form.reset({ title: "", content: "", sentiment: "neutral", target_price: "" });
+  }
+
+  function startEdit(note: StockNote) {
+    setEditing(note);
+    form.reset({
+      title: note.title,
+      content: note.content,
+      sentiment: (["bullish", "neutral", "bearish"].includes(String(note.sentiment))
+        ? String(note.sentiment)
+        : "neutral") as "bullish" | "neutral" | "bearish",
+      target_price: note.target_price != null ? String(note.target_price) : "",
+    });
+  }
+
   return (
-    <div>
-      <SectionHeader
-        title={t(locale, "notes")}
-        description={t(locale, "selectToManageNotes")}
-      />
+    <div className="min-w-0">
+      <SectionHeader title={t(locale, "notes")} description={t(locale, "selectToManageNotes")} />
 
       <div className="mb-4 max-w-md">
-        <label className="mb-1 block text-xs font-medium text-slate-500">
+        <label className="mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400">
           {t(locale, "selectStock")}
         </label>
         <Select
@@ -124,7 +124,7 @@ export function NotesSection() {
           onChange={(e) => {
             setSymbol(e.target.value);
             setEditing(null);
-            setForm(emptyForm);
+            form.reset({ title: "", content: "", sentiment: "neutral", target_price: "" });
           }}
         >
           {symbolOptions.length === 0 ? (
@@ -144,25 +144,13 @@ export function NotesSection() {
       ) : (
         <div className="grid gap-5 xl:grid-cols-[360px_1fr]">
           <Card>
-            <h3 className="text-sm font-semibold">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               {editing ? t(locale, "edit") : t(locale, "addNote")} · {activeSymbol}
             </h3>
-            <div className="mt-4 space-y-3">
-              <Input
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder={t(locale, "noteTitle")}
-              />
-              <Textarea
-                rows={6}
-                value={form.content}
-                onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
-                placeholder={t(locale, "noteContent")}
-              />
-              <Select
-                value={form.sentiment}
-                onChange={(e) => setForm((f) => ({ ...f, sentiment: e.target.value }))}
-              >
+            <form className="mt-4 space-y-3" onSubmit={form.handleSubmit((v) => void onSubmit(v))}>
+              <Input placeholder={t(locale, "noteTitle")} {...form.register("title")} />
+              <Textarea rows={6} placeholder={t(locale, "noteContent")} {...form.register("content")} />
+              <Select {...form.register("sentiment")}>
                 <option value="bullish">{t(locale, "bullish")}</option>
                 <option value="neutral">{t(locale, "neutral")}</option>
                 <option value="bearish">{t(locale, "bearish")}</option>
@@ -170,28 +158,28 @@ export function NotesSection() {
               <Input
                 type="number"
                 step="0.01"
-                className="tabular-nums"
-                value={form.target_price}
-                onChange={(e) => setForm((f) => ({ ...f, target_price: e.target.value }))}
+                className="font-mono-nums"
                 placeholder={t(locale, "targetPrice")}
+                {...form.register("target_price")}
               />
               <div className="flex gap-2">
-                <Button className="flex-1" onClick={() => void handleSubmit()}>
+                <Button className="flex-1" type="submit">
                   {t(locale, "save")}
                 </Button>
                 {editing ? (
                   <Button
+                    type="button"
                     variant="secondary"
                     onClick={() => {
                       setEditing(null);
-                      setForm(emptyForm);
+                      form.reset({ title: "", content: "", sentiment: "neutral", target_price: "" });
                     }}
                   >
                     {t(locale, "cancel")}
                   </Button>
                 ) : null}
               </div>
-            </div>
+            </form>
           </Card>
 
           <div className="space-y-3">
@@ -200,10 +188,10 @@ export function NotesSection() {
             ) : (
               filteredNotes.map((note) => (
                 <Card key={note.id}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="font-semibold">{note.title}</h4>
+                        <h4 className="font-semibold text-slate-900 dark:text-white">{note.title}</h4>
                         <Badge tone={sentimentTone(String(note.sentiment))}>
                           {sentimentLabel(String(note.sentiment))}
                         </Badge>
@@ -211,13 +199,11 @@ export function NotesSection() {
                       <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">
                         {note.content}
                       </p>
-                      <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
+                      <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500 dark:text-slate-400">
                         {note.target_price != null ? (
-                          <span className="tabular-nums">
+                          <span className="font-mono-nums">
                             {t(locale, "targetPrice")}:{" "}
-                            {formatNumber(note.target_price, locale, {
-                              minimumFractionDigits: 2,
-                            })}
+                            {formatNumber(note.target_price, locale, { minimumFractionDigits: 2 })}
                           </span>
                         ) : null}
                         <span>{formatDate(note.created_at, locale)}</span>
@@ -230,9 +216,7 @@ export function NotesSection() {
                       <Button
                         variant="danger"
                         onClick={() => {
-                          if (confirm(t(locale, "confirmDelete"))) {
-                            void deleteNote(note.id);
-                          }
+                          if (confirm(t(locale, "confirmDelete"))) void deleteNote(note.id);
                         }}
                       >
                         {t(locale, "delete")}

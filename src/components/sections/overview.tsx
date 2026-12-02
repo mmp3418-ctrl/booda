@@ -1,29 +1,29 @@
 "use client";
 
+import { Activity, BarChart3, FileText, Newspaper, Settings2 } from "lucide-react";
 import { useData } from "@/context/data-context";
 import { useUi } from "@/context/ui-context";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { Badge, Button, Card, Icons, SectionHeader, StatCard } from "../ui";
+import { Badge, Button, Card, SectionHeader, StatCard } from "../ui";
 
 export function OverviewSection() {
   const { locale, setSection } = useUi();
   const { stocks, notes, settings, status, loading } = useData();
-
   const activeCount = stocks.filter((s) => s.is_active).length;
 
   return (
-    <div>
+    <div className="min-w-0">
       <SectionHeader
         title={t(locale, "overview")}
         description={loading ? t(locale, "loading") : undefined}
       />
 
-      <div className="mb-5 glass-panel rounded-2xl px-4 py-3 text-sm text-slate-700 dark:text-slate-200">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-2 font-medium">
-            <Icons.pulse className="text-teal-600 dark:text-teal-300" />
-            {settings.platform_name}
+      <div className="mb-5 rounded-2xl border border-slate-200/60 bg-white/60 px-4 py-3 text-sm text-slate-700 backdrop-blur-md dark:border-slate-700/50 dark:bg-slate-950/50 dark:text-slate-200">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex min-w-0 items-center gap-2 font-medium">
+            <Activity className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-300" />
+            <span className="truncate">{settings.platform_name}</span>
           </div>
           <div className="font-mono-nums text-slate-800 dark:text-slate-100">
             {formatNumber(settings.usd_to_lyd, locale, { minimumFractionDigits: 2 })}{" "}
@@ -38,25 +38,25 @@ export function OverviewSection() {
           value={activeCount}
           hint={String(stocks.length)}
           accent="teal"
-          icon={<Icons.chart />}
+          icon={<BarChart3 className="h-4 w-4" />}
         />
         <StatCard
           label={t(locale, "totalNotes")}
           value={notes.length}
           accent="orange"
-          icon={<Icons.notes />}
+          icon={<FileText className="h-4 w-4" />}
         />
         <StatCard
           label={t(locale, "usdLydRate")}
           value={formatNumber(settings.usd_to_lyd, locale, { minimumFractionDigits: 2 })}
           accent="slate"
-          icon={<Icons.rate />}
+          icon={<Activity className="h-4 w-4" />}
         />
         <StatCard
           label={t(locale, "newsStatus")}
           value={settings.news_enabled ? t(locale, "enabled") : t(locale, "disabled")}
           accent={settings.news_enabled ? "teal" : "orange"}
-          icon={<Icons.news />}
+          icon={<Newspaper className="h-4 w-4" />}
         />
       </div>
 
@@ -67,19 +67,19 @@ export function OverviewSection() {
           </h3>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <Button onClick={() => setSection("stocks")}>
-              <Icons.chart />
+              <BarChart3 className="h-4 w-4" />
               {t(locale, "goToStocks")}
             </Button>
             <Button variant="orange" onClick={() => setSection("notes")}>
-              <Icons.notes />
+              <FileText className="h-4 w-4" />
               {t(locale, "goToNotes")}
             </Button>
             <Button variant="secondary" onClick={() => setSection("news")}>
-              <Icons.news />
+              <Newspaper className="h-4 w-4" />
               {t(locale, "goToNews")}
             </Button>
             <Button variant="secondary" onClick={() => setSection("settings")}>
-              <Icons.settings />
+              <Settings2 className="h-4 w-4" />
               {t(locale, "goToSettings")}
             </Button>
           </div>
@@ -102,20 +102,15 @@ export function OverviewSection() {
             <Badge tone={status === "connected" ? "green" : status === "error" ? "red" : "orange"}>
               {status === "connected"
                 ? t(locale, "connected")
-                : status === "connecting"
+                : status === "connecting" || status === "reconnecting"
                   ? t(locale, "connecting")
-                  : status === "reconnecting"
-                    ? t(locale, "reconnecting")
-                    : status === "error"
-                      ? t(locale, "connectionError")
-                      : t(locale, "idle")}
+                  : status === "error"
+                    ? t(locale, "connectionError")
+                    : t(locale, "idle")}
             </Badge>
           </div>
-          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-            {settings.platform_name} · USD→LYD{" "}
-            <span className="font-mono-nums font-medium text-slate-900 dark:text-slate-50">
-              {formatNumber(settings.usd_to_lyd, locale, { minimumFractionDigits: 2 })}
-            </span>
+          <p className="mt-3 truncate text-sm text-slate-600 dark:text-slate-300">
+            {settings.platform_name}
           </p>
         </Card>
       </div>
