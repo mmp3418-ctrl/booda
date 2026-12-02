@@ -38,7 +38,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <h1 className="mt-3 text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
               {settings.platform_name || t(locale, "brand")}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t(locale, "brand")}</p>
           </div>
 
           <nav className="flex flex-1 flex-col gap-1">

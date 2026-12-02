@@ -16,7 +16,7 @@ export function OverviewSection() {
     <div>
       <SectionHeader
         title={t(locale, "overview")}
-        description={loading ? t(locale, "loading") : t(locale, "syncedLive")}
+        description={loading ? t(locale, "loading") : undefined}
       />
 
       <div className="mb-5 glass-panel rounded-2xl px-4 py-3 text-sm text-slate-700 dark:text-slate-200">
@@ -26,8 +26,8 @@ export function OverviewSection() {
             {settings.platform_name}
           </div>
           <div className="font-mono-nums text-slate-800 dark:text-slate-100">
-            USD→LYD{" "}
-            {formatNumber(settings.usd_to_lyd, locale, { minimumFractionDigits: 2 })}
+            {formatNumber(settings.usd_to_lyd, locale, { minimumFractionDigits: 2 })}{" "}
+            <span className="text-slate-500 dark:text-slate-400">USD→LYD</span>
           </div>
         </div>
       </div>
@@ -36,7 +36,7 @@ export function OverviewSection() {
         <StatCard
           label={t(locale, "activeStocks")}
           value={activeCount}
-          hint={`${stocks.length} ${t(locale, "catalogHint")}`}
+          hint={String(stocks.length)}
           accent="teal"
           icon={<Icons.chart />}
         />

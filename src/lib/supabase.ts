@@ -18,12 +18,9 @@ export function getSupabase(): SupabaseClient {
   return client;
 }
 
-/**
- * User-facing error copy for banners — financial/ops language only.
- * Never shows raw JSON, database product names, or developer setup paths.
- */
+/** Short user-facing error for banners — no product/DB jargon. */
 export function softError(err: unknown): string {
-  if (!err) return "تعذّر إتمام العملية / Action could not be completed";
+  if (!err) return "تعذّر الحفظ / Save failed";
 
   const raw =
     typeof err === "string"
@@ -39,32 +36,31 @@ export function softError(err: unknown): string {
   const lower = raw.toLowerCase();
 
   if (lower.includes("permission") || lower.includes("42501") || lower.includes("rls")) {
-    return "تعذّر حفظ التغييرات — تحقق من صلاحيات المنصة / Could not save changes — check platform access";
+    return "تعذّر الحفظ / Save failed";
   }
   if (lower.includes("failed to fetch") || lower.includes("network") || lower.includes("timeout")) {
-    return "تعذّر الوصول إلى المنصة مؤقتاً / Platform temporarily unreachable";
+    return "تعذّر التحديث / Update failed";
   }
   if (lower.includes("column") || lower.includes("schema") || lower.includes("42703") || lower.includes("pgrst204")) {
-    return "تعذّر مطابقة بيانات السجل / Could not match record fields";
+    return "تعذّر الحفظ / Save failed";
   }
   if (lower.includes("relation") || lower.includes("does not exist") || lower.includes("42p01")) {
-    return "تعذّر العثور على السجل المطلوب / Required record was not found";
+    return "تعذّر التحميل / Load failed";
   }
   if (lower.includes("duplicate") || lower.includes("23505") || lower.includes("unique")) {
-    return "هذا الرمز موجود مسبقاً / This symbol already exists";
+    return "الرمز موجود / Symbol exists";
   }
   if (lower.includes("jwt") || lower.includes("unauthorized") || lower.includes("401")) {
-    return "تعذّر التحقق من الهوية / Authentication could not be verified";
+    return "تعذّر الحفظ / Save failed";
   }
 
-  // Keep a short human message if present, strip product/setup jargon
   const cleaned = raw
-    .replace(/supabase/gi, "platform")
-    .replace(/postgres(t|ql)?/gi, "platform")
+    .replace(/supabase/gi, "")
+    .replace(/postgres(t|ql)?/gi, "")
     .replace(/setup\.sql/gi, "")
     .replace(/\s+/g, " ")
     .trim();
 
-  if (!cleaned) return "تعذّر إتمام العملية / Action could not be completed";
-  return cleaned.length > 160 ? `${cleaned.slice(0, 159)}…` : cleaned;
+  if (!cleaned) return "تعذّر الحفظ / Save failed";
+  return cleaned.length > 120 ? `${cleaned.slice(0, 119)}…` : cleaned;
 }
