@@ -19,7 +19,7 @@ import {
   DEFAULT_SETTINGS,
 } from "@/lib/adapters";
 import { t, type TranslationKey } from "@/lib/i18n";
-import { getSupabase } from "@/lib/supabase";
+import { getSupabase, softError } from "@/lib/supabase";
 import {
   bulkUpdateStockActive,
   deleteNoteRow,
@@ -151,7 +151,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const refreshAll = useCallback(async () => {
     setLoading(true);
     const errors: string[] = [];
-    let okCount = 0;
 
     try {
       const [stocksRes, notesRes, newsRes, settingsRes] = await Promise.all([
@@ -161,41 +160,34 @@ export function DataProvider({ children }: { children: ReactNode }) {
         fetchPlatformSettingsRow(),
       ]);
 
-      // Empty arrays are valid connected responses
+      const stocksOk = !stocksRes.error;
+      const settingsOk = !settingsRes.error;
+
+      // Empty arrays are valid success responses
       if (stocksRes.error) errors.push(stocksRes.error);
-      else {
-        setStocks(stocksRes.data.map(adaptStock));
-        okCount += 1;
-      }
+      else setStocks(stocksRes.data.map(adaptStock));
 
       if (notesRes.error) errors.push(notesRes.error);
-      else {
-        setNotes(notesRes.data.map(adaptNote));
-        okCount += 1;
-      }
+      else setNotes(notesRes.data.map(adaptNote));
 
       if (newsRes.error) errors.push(newsRes.error);
-      else {
-        setNewsStates(newsRes.data.map(adaptNewsState));
-        okCount += 1;
-      }
+      else setNewsStates(newsRes.data.map(adaptNewsState));
 
       if (settingsRes.error) errors.push(settingsRes.error);
-      else {
-        setSettings(settingsRes.data ? adaptSettings(settingsRes.data) : DEFAULT_SETTINGS);
-        okCount += 1;
-      }
+      else setSettings(settingsRes.data ? adaptSettings(settingsRes.data) : DEFAULT_SETTINGS);
 
-      if (okCount > 0) {
+      // Connected as soon as platform_settings + stocks succeed
+      if (stocksOk && settingsOk) {
         setStatus("connected");
-        // Only surface a banner when something actually failed alongside successful queries
-        setSoftWarning(errors.length ? errors[0] : null);
       } else {
         setStatus("error");
-        setSoftWarning(errors[0] || "Could not reach Supabase");
       }
+
+      setSoftWarning(errors.length ? errors[0] : null);
     } catch (err) {
-      setSoftWarning(err instanceof Error ? err.message : "Network error — check your connection");
+      const message =
+        err instanceof Error ? err.message : softError(err);
+      setSoftWarning(message || "Network error — check your connection");
       setStatus("error");
     } finally {
       setLoading(false);
@@ -342,7 +334,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       skipRealtimeRefresh.current += 1;
       const result = await upsertStockRow(payload);
       if (!result.ok) {
-        showFeedback("error", result.error || "Failed to save stock");
+        showFeedback("error", result.error || softError(result));
         await refreshAll();
         return false;
       }
@@ -350,10 +342,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         const adapted = adaptStock(result.data as Record<string, unknown>);
         setStocks((prev) => {
           const without = prev.filter((s) => s.symbol !== adapted.symbol);
-          return [...without, adapted];
+          return [...without, adapted].sort((a, b) => a.sort_order - b.sort_order);
         });
       } else {
-        await refreshAll();
+        const rows = await fetchTableRows("stocks", { column: "sort_order", ascending: true });
+        if (!rows.error) setStocks(rows.data.map(adaptStock));
+        else await refreshAll();
       }
       showFeedback("success", existing ? "stockUpdated" : "stockAdded");
       return true;
@@ -398,13 +392,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
         symbol,
         name: input.name.trim() || symbol,
         sector: input.sector.trim() || "General",
-        is_active: input.is_active,
+        is_active: !!input.is_active,
         sort_order: input.sort_order ?? stocks.length,
       };
 
+      // Optimistic local state
       setStocks((prev) => {
         const idx = prev.findIndex((s) => s.symbol === symbol);
-        if (idx === -1) return [...prev, { id: `tmp-${symbol}`, ...payload }];
+        if (idx === -1) return [...prev, { id: symbol, ...payload }];
         const copy = [...prev];
         copy[idx] = { ...copy[idx], ...payload };
         return copy;
@@ -413,7 +408,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       skipRealtimeRefresh.current += 1;
       const result = await upsertStockRow(payload);
       if (!result.ok) {
-        showFeedback("error", result.error || "Failed to update stock");
+        showFeedback("error", result.error || softError(result));
+        // Roll back optimistic UI to server truth
         await refreshAll();
         return false;
       }
@@ -421,8 +417,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         const adapted = adaptStock(result.data as Record<string, unknown>);
         setStocks((prev) => {
           const without = prev.filter((s) => s.symbol !== adapted.symbol);
-          return [...without, adapted];
+          return [...without, adapted].sort((a, b) => a.sort_order - b.sort_order);
         });
+      } else {
+        // Confirm persisted row from server
+        const rows = await fetchTableRows("stocks", { column: "sort_order", ascending: true });
+        if (!rows.error) setStocks(rows.data.map(adaptStock));
       }
       showFeedback("success", input.is_active ? "stockEnabled" : "stockHidden");
       return true;

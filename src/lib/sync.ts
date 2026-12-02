@@ -112,7 +112,7 @@ export async function fetchTableRows(
   return { data: (data || []) as Record<string, unknown>[], error: null };
 }
 
-/** Upsert stock on conflict `symbol` (live PK). */
+/** Upsert stock on conflict `symbol` (live PK). Guarantees normalized symbol + is_active. */
 export async function upsertStockRow(input: {
   symbol: string;
   name: string;
@@ -121,11 +121,12 @@ export async function upsertStockRow(input: {
   sort_order?: number;
 }) {
   const supabase = getSupabase();
+  const symbol = input.symbol.trim().toUpperCase();
   const payload: Record<string, unknown> = {
-    symbol: input.symbol.toUpperCase(),
-    name: input.name,
-    sector: input.sector,
-    is_active: input.is_active,
+    symbol,
+    name: (input.name || symbol).trim() || symbol,
+    sector: (input.sector || "General").trim() || "General",
+    is_active: !!input.is_active,
     sort_order: input.sort_order ?? 0,
     exchange: "US",
     currency: "USD",
@@ -136,7 +137,7 @@ export async function upsertStockRow(input: {
     const { data, error } = await supabase
       .from("stocks")
       .upsert(body, { onConflict: "symbol" })
-      .select("symbol, name, sector, is_active, sort_order, exchange, currency, updated_at")
+      .select("symbol, name, sector, is_active, sort_order, updated_at")
       .maybeSingle();
     return { data, error };
   }, payload);
