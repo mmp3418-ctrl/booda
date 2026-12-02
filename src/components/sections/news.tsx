@@ -19,7 +19,7 @@ export function NewsSection() {
     let cancelled = false;
     void (async () => {
       setFetching(true);
-      const items = await fetchMarketNews(40);
+      const items = await fetchMarketNews(50);
       if (!cancelled) {
         setMarketNews(items);
         setFetching(false);
@@ -41,17 +41,21 @@ export function NewsSection() {
         return {
           ...item,
           is_hidden: state?.is_hidden ?? false,
-          is_pinned: state?.is_pinned ?? false,
         };
       })
-      .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || b.datetime - a.datetime);
+      .sort((a, b) => b.datetime - a.datetime);
   }, [marketNews, stateById]);
+
+  const visibleCount = merged.filter((n) => !n.is_hidden).length;
 
   return (
     <div>
-      <SectionHeader title={t(locale, "news")} />
+      <SectionHeader
+        title={t(locale, "news")}
+        description={`${visibleCount}/${merged.length}`}
+      />
 
-      <Card className="mb-5">
+      <Card className="mb-5 border-orange-200/70 dark:border-orange-500/20">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold">{t(locale, "newsMaster")}</h3>
@@ -79,6 +83,12 @@ export function NewsSection() {
         </div>
       </Card>
 
+      {!settings.news_enabled ? (
+        <div className="mb-4 rounded-xl border border-orange-300/50 bg-orange-50 px-4 py-3 text-sm text-orange-800 dark:border-orange-500/30 dark:bg-orange-950/30 dark:text-orange-100">
+          {t(locale, "newsMasterHint")}
+        </div>
+      ) : null}
+
       {fetching || loading ? (
         <EmptyState title={t(locale, "loading")} />
       ) : merged.length === 0 ? (
@@ -86,12 +96,11 @@ export function NewsSection() {
       ) : (
         <div className="space-y-3">
           {merged.map((item) => (
-            <Card key={item.id} className={item.is_hidden ? "opacity-60" : undefined}>
+            <Card key={item.id} className={item.is_hidden ? "opacity-55" : undefined}>
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="font-semibold leading-snug">{item.headline}</h4>
-                    {item.is_pinned ? <Badge tone="orange">{t(locale, "pin")}</Badge> : null}
                     <Badge tone={item.is_hidden ? "slate" : "green"}>
                       {item.is_hidden ? t(locale, "hidden") : t(locale, "visible")}
                     </Badge>
@@ -108,30 +117,16 @@ export function NewsSection() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
-                    variant="secondary"
+                    variant={item.is_hidden ? "primary" : "secondary"}
                     onClick={() =>
                       void upsertNewsState({
                         news_id: item.id,
                         headline: item.headline,
                         is_hidden: !item.is_hidden,
-                        is_pinned: item.is_pinned,
                       })
                     }
                   >
                     {item.is_hidden ? t(locale, "show") : t(locale, "hide")}
-                  </Button>
-                  <Button
-                    variant="orange"
-                    onClick={() =>
-                      void upsertNewsState({
-                        news_id: item.id,
-                        headline: item.headline,
-                        is_hidden: item.is_hidden,
-                        is_pinned: !item.is_pinned,
-                      })
-                    }
-                  >
-                    {item.is_pinned ? t(locale, "unpin") : t(locale, "pin")}
                   </Button>
                 </div>
               </div>

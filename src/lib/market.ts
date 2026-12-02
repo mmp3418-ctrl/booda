@@ -8,7 +8,7 @@ async function finnhubGet<T>(path: string, params: Record<string, string> = {}):
     const url = new URL(`${FINNHUB}${path}`);
     url.searchParams.set("token", ENV.FINNHUB_API_KEY);
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-    const res = await fetch(url.toString(), { next: { revalidate: 0 } });
+    const res = await fetch(url.toString(), { cache: "no-store" });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
@@ -26,8 +26,8 @@ export async function lookupSymbol(query: string): Promise<
     result?: Array<{ symbol: string; description: string; type: string }>;
   }>("/search", { q });
   return (data?.result || [])
-    .filter((r) => r.symbol && !r.symbol.includes("."))
-    .slice(0, 12);
+    .filter((r) => r.symbol && r.type !== "Mutual Fund")
+    .slice(0, 20);
 }
 
 export async function fetchQuote(symbol: string): Promise<MarketQuote> {
@@ -49,13 +49,24 @@ export async function fetchQuote(symbol: string): Promise<MarketQuote> {
   };
 }
 
-export async function fetchQuotes(symbols: string[]): Promise<Record<string, MarketQuote>> {
+/** Batch quotes with limited concurrency to stay within API limits. */
+export async function fetchQuotes(
+  symbols: string[],
+  concurrency = 6
+): Promise<Record<string, MarketQuote>> {
   const unique = [...new Set(symbols.map((s) => s.toUpperCase()).filter(Boolean))];
-  const results = await Promise.all(unique.map((s) => fetchQuote(s)));
-  return Object.fromEntries(results.map((q) => [q.symbol, q]));
+  const out: Record<string, MarketQuote> = {};
+
+  for (let i = 0; i < unique.length; i += concurrency) {
+    const chunk = unique.slice(i, i + concurrency);
+    const results = await Promise.all(chunk.map((s) => fetchQuote(s)));
+    for (const q of results) out[q.symbol] = q;
+  }
+
+  return out;
 }
 
-export async function fetchMarketNews(limit = 40): Promise<MarketNewsItem[]> {
+export async function fetchMarketNews(limit = 50): Promise<MarketNewsItem[]> {
   const data = await finnhubGet<
     Array<{
       id?: number;
@@ -102,4 +113,24 @@ export async function fetchCompanyProfile(
     name: data.name,
     sector: data.finnhubIndustry || "General",
   };
+}
+
+/** Background enrichment: pull a slice of US exchange symbols from Finnhub. */
+export async function fetchExchangeSymbols(limit = 120): Promise<
+  Array<{ symbol: string; name: string; sector: string }>
+> {
+  const data = await finnhubGet<
+    Array<{ symbol?: string; description?: string; type?: string; mic?: string }>
+  >("/stock/symbol", { exchange: "US" });
+
+  if (!Array.isArray(data)) return [];
+
+  return data
+    .filter((r) => r.symbol && r.type === "Common Stock" && !String(r.symbol).includes("^"))
+    .slice(0, limit)
+    .map((r) => ({
+      symbol: String(r.symbol).toUpperCase(),
+      name: r.description || String(r.symbol),
+      sector: "General",
+    }));
 }

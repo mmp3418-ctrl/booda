@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useUi } from "@/context/ui-context";
 import {
   adaptNewsState,
   adaptNote,
@@ -17,7 +18,20 @@ import {
   adaptStock,
   DEFAULT_SETTINGS,
 } from "@/lib/adapters";
-import { softError, getSupabase } from "@/lib/supabase";
+import { t, type TranslationKey } from "@/lib/i18n";
+import { getSupabase } from "@/lib/supabase";
+import {
+  bulkUpdateStockActive,
+  deleteNoteRow,
+  fetchPlatformSettingsRow,
+  fetchTableRows,
+  insertNoteRow,
+  savePlatformSettings,
+  updateNoteRow,
+  updateStockActive,
+  upsertNewsStateRow,
+  upsertStockRow,
+} from "@/lib/sync";
 import type {
   ConnectionStatus,
   NewsItemState,
@@ -25,6 +39,14 @@ import type {
   Stock,
   StockNote,
 } from "@/lib/types";
+import { PLATFORM_SETTINGS_ID } from "@/lib/types";
+
+type FeedbackTone = "success" | "error" | "info";
+
+interface Feedback {
+  tone: FeedbackTone;
+  text: string;
+}
 
 interface DataContextValue {
   stocks: Stock[];
@@ -34,6 +56,7 @@ interface DataContextValue {
   status: ConnectionStatus;
   loading: boolean;
   message: string | null;
+  messageTone: FeedbackTone;
   softWarning: string | null;
   refreshAll: () => Promise<void>;
   upsertStock: (input: {
@@ -41,9 +64,21 @@ interface DataContextValue {
     name: string;
     sector: string;
     is_active?: boolean;
+    sort_order?: number;
   }) => Promise<boolean>;
-  setStockActive: (id: string, is_active: boolean) => Promise<boolean>;
-  bulkSetActive: (ids: string[], is_active: boolean) => Promise<boolean>;
+  setStockActive: (id: string | number, is_active: boolean) => Promise<boolean>;
+  setStockEnabled: (input: {
+    symbol: string;
+    name: string;
+    sector: string;
+    is_active: boolean;
+    sort_order?: number;
+  }) => Promise<boolean>;
+  bulkSetActive: (ids: Array<string | number>, is_active: boolean) => Promise<boolean>;
+  bulkSetSymbolsActive: (
+    items: Array<{ symbol: string; name: string; sector: string }>,
+    is_active: boolean
+  ) => Promise<boolean>;
   createNote: (input: {
     symbol: string;
     title: string;
@@ -52,7 +87,7 @@ interface DataContextValue {
     target_price: number | null;
   }) => Promise<boolean>;
   updateNote: (
-    id: string,
+    id: string | number,
     input: {
       title: string;
       content: string;
@@ -60,12 +95,11 @@ interface DataContextValue {
       target_price: number | null;
     }
   ) => Promise<boolean>;
-  deleteNote: (id: string) => Promise<boolean>;
+  deleteNote: (id: string | number) => Promise<boolean>;
   upsertNewsState: (input: {
     news_id: string;
     headline: string;
-    is_hidden?: boolean;
-    is_pinned?: boolean;
+    is_hidden: boolean;
   }) => Promise<boolean>;
   updateSettings: (patch: Partial<PlatformSettings>) => Promise<boolean>;
   clearMessage: () => void;
@@ -74,61 +108,75 @@ interface DataContextValue {
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({ children }: { children: ReactNode }) {
+  const { locale } = useUi();
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [notes, setNotes] = useState<StockNote[]>([]);
   const [newsStates, setNewsStates] = useState<NewsItemState[]>([]);
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_SETTINGS);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [softWarning, setSoftWarning] = useState<string | null>(null);
-  const settingsIdRef = useRef<string | null>(null);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipRealtimeRefresh = useRef(0);
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+
+  const showFeedback = useCallback((tone: FeedbackTone, keyOrText: TranslationKey | string) => {
+    const known: TranslationKey[] = [
+      "settingsSaved",
+      "stockAdded",
+      "stockUpdated",
+      "stockEnabled",
+      "stockHidden",
+      "stocksEnabled",
+      "stocksHidden",
+      "noteSaved",
+      "noteUpdated",
+      "noteDeleted",
+      "newsHidden",
+      "newsShown",
+      "newsUpdated",
+    ];
+    const text = known.includes(keyOrText as TranslationKey)
+      ? t(localeRef.current, keyOrText as TranslationKey)
+      : keyOrText;
+    setFeedback({ tone, text });
+    if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = setTimeout(() => setFeedback(null), 3200);
+  }, []);
+
+  const clearMessage = useCallback(() => setFeedback(null), []);
 
   const refreshAll = useCallback(async () => {
-    const supabase = getSupabase();
     setLoading(true);
     const warnings: string[] = [];
 
     try {
       const [stocksRes, notesRes, newsRes, settingsRes] = await Promise.all([
-        supabase.from("stocks").select("*").order("sort_order", { ascending: true }),
-        supabase.from("stock_notes").select("*").order("created_at", { ascending: false }),
-        supabase.from("news_items_state").select("*"),
-        supabase.from("platform_settings").select("*").limit(1),
+        fetchTableRows("stocks", { column: "sort_order", ascending: true }),
+        fetchTableRows("stock_notes", { column: "created_at", ascending: false }),
+        fetchTableRows("news_items_state"),
+        fetchPlatformSettingsRow(),
       ]);
 
-      if (stocksRes.error) warnings.push(softError(stocksRes.error));
-      else {
-        setStocks(
-          (stocksRes.data || []).map((row) => adaptStock(row as Record<string, unknown>))
-        );
-      }
+      if (stocksRes.error) warnings.push(stocksRes.error);
+      else setStocks(stocksRes.data.map(adaptStock));
 
-      if (notesRes.error) warnings.push(softError(notesRes.error));
-      else {
-        setNotes((notesRes.data || []).map((row) => adaptNote(row as Record<string, unknown>)));
-      }
+      if (notesRes.error) warnings.push(notesRes.error);
+      else setNotes(notesRes.data.map(adaptNote));
 
-      if (newsRes.error) warnings.push(softError(newsRes.error));
-      else {
-        setNewsStates(
-          (newsRes.data || []).map((row) => adaptNewsState(row as Record<string, unknown>))
-        );
-      }
+      if (newsRes.error) warnings.push(newsRes.error);
+      else setNewsStates(newsRes.data.map(adaptNewsState));
 
-      if (settingsRes.error) warnings.push(softError(settingsRes.error));
-      else if (settingsRes.data && settingsRes.data.length > 0) {
-        const adapted = adaptSettings(settingsRes.data[0] as Record<string, unknown>);
-        settingsIdRef.current = adapted.id;
-        setSettings(adapted);
-      } else {
-        setSettings(DEFAULT_SETTINGS);
-      }
+      if (settingsRes.error) warnings.push(settingsRes.error);
+      else if (settingsRes.data) setSettings(adaptSettings(settingsRes.data));
+      else setSettings(DEFAULT_SETTINGS);
 
       setSoftWarning(warnings.length ? warnings[0] : null);
       setStatus(warnings.length === 4 ? "error" : "connected");
     } catch (err) {
-      setSoftWarning(softError(err));
+      setSoftWarning(err instanceof Error ? err.message : "Could not sync with Supabase");
       setStatus("error");
     } finally {
       setLoading(false);
@@ -143,31 +191,93 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     const channel = supabase
       .channel("admin-dashboard-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "stocks" },
-        () => {
-          void refreshAll();
+      .on("postgres_changes", { event: "*", schema: "public", table: "stocks" }, (payload) => {
+        if (skipRealtimeRefresh.current > 0) {
+          skipRealtimeRefresh.current -= 1;
+          return;
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "stock_notes" },
-        () => {
-          void refreshAll();
+        if (payload.eventType === "DELETE" && payload.old) {
+          const id = String((payload.old as Record<string, unknown>).id || "");
+          if (id) setStocks((prev) => prev.filter((s) => String(s.id) !== id));
+          return;
         }
-      )
+        if (payload.new) {
+          const adapted = adaptStock(payload.new as Record<string, unknown>);
+          setStocks((prev) => {
+            const idx = prev.findIndex(
+              (s) => String(s.id) === String(adapted.id) || s.symbol === adapted.symbol
+            );
+            if (idx === -1) return [...prev, adapted];
+            const copy = [...prev];
+            copy[idx] = adapted;
+            return copy;
+          });
+          return;
+        }
+        void refreshAll();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "stock_notes" }, (payload) => {
+        if (skipRealtimeRefresh.current > 0) {
+          skipRealtimeRefresh.current -= 1;
+          return;
+        }
+        if (payload.eventType === "DELETE" && payload.old) {
+          const id = String((payload.old as Record<string, unknown>).id || "");
+          if (id) setNotes((prev) => prev.filter((n) => String(n.id) !== id));
+          return;
+        }
+        if (payload.new) {
+          const adapted = adaptNote(payload.new as Record<string, unknown>);
+          setNotes((prev) => {
+            const idx = prev.findIndex((n) => String(n.id) === String(adapted.id));
+            if (idx === -1) return [adapted, ...prev];
+            const copy = [...prev];
+            copy[idx] = adapted;
+            return copy;
+          });
+          return;
+        }
+        void refreshAll();
+      })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "news_items_state" },
-        () => {
+        (payload) => {
+          if (skipRealtimeRefresh.current > 0) {
+            skipRealtimeRefresh.current -= 1;
+            return;
+          }
+          if (payload.eventType === "DELETE" && payload.old) {
+            const newsId = String((payload.old as Record<string, unknown>).news_id || "");
+            if (newsId) setNewsStates((prev) => prev.filter((n) => n.news_id !== newsId));
+            return;
+          }
+          if (payload.new) {
+            const adapted = adaptNewsState(payload.new as Record<string, unknown>);
+            setNewsStates((prev) => {
+              const idx = prev.findIndex((n) => n.news_id === adapted.news_id);
+              if (idx === -1) return [...prev, adapted];
+              const copy = [...prev];
+              copy[idx] = adapted;
+              return copy;
+            });
+            return;
+          }
           void refreshAll();
         }
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "platform_settings" },
-        () => {
+        (payload) => {
+          if (skipRealtimeRefresh.current > 0) {
+            skipRealtimeRefresh.current -= 1;
+            return;
+          }
+          if (payload.new) {
+            setSettings(adaptSettings(payload.new as Record<string, unknown>));
+            return;
+          }
           void refreshAll();
         }
       )
@@ -180,6 +290,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       void supabase.removeChannel(channel);
+      if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
     };
   }, [refreshAll]);
 
@@ -189,84 +300,176 @@ export function DataProvider({ children }: { children: ReactNode }) {
       name: string;
       sector: string;
       is_active?: boolean;
+      sort_order?: number;
     }) => {
-      const supabase = getSupabase();
       const symbol = input.symbol.trim().toUpperCase();
       const payload = {
         symbol,
         name: input.name.trim() || symbol,
         sector: input.sector.trim() || "General",
         is_active: input.is_active ?? true,
-        sort_order: stocks.length,
-        updated_at: new Date().toISOString(),
+        sort_order: input.sort_order ?? stocks.length,
       };
 
-      // Optimistic
       const existing = stocks.find((s) => s.symbol === symbol);
-      if (existing) {
-        setStocks((prev) =>
-          prev.map((s) => (s.symbol === symbol ? { ...s, ...payload } : s))
-        );
-      } else {
-        setStocks((prev) => [
-          ...prev,
-          {
-            id: `tmp-${symbol}`,
-            ...payload,
-          },
-        ]);
-      }
+      setStocks((prev) => {
+        const idx = prev.findIndex((s) => s.symbol === symbol);
+        if (idx === -1) return [...prev, { id: `tmp-${symbol}`, ...payload }];
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], ...payload };
+        return copy;
+      });
 
-      const { error } = await supabase.from("stocks").upsert(payload, { onConflict: "symbol" });
-      if (error) {
-        setMessage(softError(error));
+      skipRealtimeRefresh.current += 1;
+      const result = await upsertStockRow(payload);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to save stock");
         await refreshAll();
         return false;
       }
-      setMessage(null);
-      await refreshAll();
+      if (result.data) {
+        const adapted = adaptStock(result.data as Record<string, unknown>);
+        setStocks((prev) => {
+          const without = prev.filter((s) => s.symbol !== adapted.symbol);
+          return [...without, adapted];
+        });
+      } else {
+        await refreshAll();
+      }
+      showFeedback("success", existing ? "stockUpdated" : "stockAdded");
       return true;
     },
-    [stocks, refreshAll]
+    [stocks, refreshAll, showFeedback]
   );
 
   const setStockActive = useCallback(
-    async (id: string, is_active: boolean) => {
-      const supabase = getSupabase();
-      setStocks((prev) => prev.map((s) => (s.id === id ? { ...s, is_active } : s)));
-      const { error } = await supabase
-        .from("stocks")
-        .update({ is_active, updated_at: new Date().toISOString() })
-        .eq("id", id);
-      if (error) {
-        setMessage(softError(error));
+    async (id: string | number, is_active: boolean) => {
+      setStocks((prev) =>
+        prev.map((s) => (String(s.id) === String(id) ? { ...s, is_active } : s))
+      );
+      skipRealtimeRefresh.current += 1;
+      const result = await updateStockActive(id, is_active);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to update stock");
         await refreshAll();
         return false;
       }
+      if (result.data) {
+        const adapted = adaptStock(result.data as Record<string, unknown>);
+        setStocks((prev) =>
+          prev.map((s) => (String(s.id) === String(id) ? adapted : s))
+        );
+      }
+      showFeedback("success", is_active ? "stockEnabled" : "stockHidden");
       return true;
     },
-    [refreshAll]
+    [refreshAll, showFeedback]
+  );
+
+  const setStockEnabled = useCallback(
+    async (input: {
+      symbol: string;
+      name: string;
+      sector: string;
+      is_active: boolean;
+      sort_order?: number;
+    }) => {
+      const symbol = input.symbol.trim().toUpperCase();
+      const payload = {
+        symbol,
+        name: input.name.trim() || symbol,
+        sector: input.sector.trim() || "General",
+        is_active: input.is_active,
+        sort_order: input.sort_order ?? stocks.length,
+      };
+
+      setStocks((prev) => {
+        const idx = prev.findIndex((s) => s.symbol === symbol);
+        if (idx === -1) return [...prev, { id: `tmp-${symbol}`, ...payload }];
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], ...payload };
+        return copy;
+      });
+
+      skipRealtimeRefresh.current += 1;
+      const result = await upsertStockRow(payload);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to update stock");
+        await refreshAll();
+        return false;
+      }
+      if (result.data) {
+        const adapted = adaptStock(result.data as Record<string, unknown>);
+        setStocks((prev) => {
+          const without = prev.filter((s) => s.symbol !== adapted.symbol);
+          return [...without, adapted];
+        });
+      }
+      showFeedback("success", input.is_active ? "stockEnabled" : "stockHidden");
+      return true;
+    },
+    [stocks.length, refreshAll, showFeedback]
   );
 
   const bulkSetActive = useCallback(
-    async (ids: string[], is_active: boolean) => {
+    async (ids: Array<string | number>, is_active: boolean) => {
       if (!ids.length) return true;
-      const supabase = getSupabase();
+      const idSet = new Set(ids.map(String));
       setStocks((prev) =>
-        prev.map((s) => (ids.includes(s.id) ? { ...s, is_active } : s))
+        prev.map((s) => (idSet.has(String(s.id)) ? { ...s, is_active } : s))
       );
-      const { error } = await supabase
-        .from("stocks")
-        .update({ is_active, updated_at: new Date().toISOString() })
-        .in("id", ids);
-      if (error) {
-        setMessage(softError(error));
+      skipRealtimeRefresh.current += 1;
+      const result = await bulkUpdateStockActive(ids, is_active);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Bulk update failed");
         await refreshAll();
         return false;
       }
+      showFeedback("success", is_active ? "stocksEnabled" : "stocksHidden");
+      await refreshAll();
       return true;
     },
-    [refreshAll]
+    [refreshAll, showFeedback]
+  );
+
+  const bulkSetSymbolsActive = useCallback(
+    async (
+      items: Array<{ symbol: string; name: string; sector: string }>,
+      is_active: boolean
+    ) => {
+      if (!items.length) return true;
+      let okCount = 0;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const symbol = item.symbol.trim().toUpperCase();
+        const payload = {
+          symbol,
+          name: item.name.trim() || symbol,
+          sector: item.sector.trim() || "General",
+          is_active,
+          sort_order: i,
+        };
+        setStocks((prev) => {
+          const idx = prev.findIndex((s) => s.symbol === symbol);
+          if (idx === -1) return [...prev, { id: `tmp-${symbol}`, ...payload }];
+          const copy = [...prev];
+          copy[idx] = { ...copy[idx], ...payload };
+          return copy;
+        });
+        skipRealtimeRefresh.current += 1;
+        const result = await upsertStockRow(payload);
+        if (result.ok) okCount += 1;
+      }
+      if (okCount === 0) {
+        showFeedback("error", "Bulk update failed");
+        await refreshAll();
+        return false;
+      }
+      showFeedback("success", is_active ? "stocksEnabled" : "stocksHidden");
+      await refreshAll();
+      return okCount === items.length;
+    },
+    [refreshAll, showFeedback]
   );
 
   const createNote = useCallback(
@@ -277,35 +480,39 @@ export function DataProvider({ children }: { children: ReactNode }) {
       sentiment: string;
       target_price: number | null;
     }) => {
-      const supabase = getSupabase();
       const payload = {
         symbol: input.symbol.toUpperCase(),
         title: input.title.trim(),
         content: input.content.trim(),
         sentiment: input.sentiment || "neutral",
         target_price: input.target_price,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
       };
 
       const tempId = `tmp-${Date.now()}`;
       setNotes((prev) => [{ id: tempId, ...payload }, ...prev]);
 
-      const { error } = await supabase.from("stock_notes").insert(payload);
-      if (error) {
-        setMessage(softError(error));
+      skipRealtimeRefresh.current += 1;
+      const result = await insertNoteRow(payload);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to create note");
         await refreshAll();
         return false;
       }
-      await refreshAll();
+      if (result.data) {
+        const adapted = adaptNote(result.data as Record<string, unknown>);
+        setNotes((prev) => [adapted, ...prev.filter((n) => n.id !== tempId)]);
+      } else {
+        await refreshAll();
+      }
+      showFeedback("success", "noteSaved");
       return true;
     },
-    [refreshAll]
+    [refreshAll, showFeedback]
   );
 
   const updateNote = useCallback(
     async (
-      id: string,
+      id: string | number,
       input: {
         title: string;
         content: string;
@@ -313,135 +520,120 @@ export function DataProvider({ children }: { children: ReactNode }) {
         target_price: number | null;
       }
     ) => {
-      const supabase = getSupabase();
       const patch = {
         title: input.title.trim(),
         content: input.content.trim(),
         sentiment: input.sentiment || "neutral",
         target_price: input.target_price,
-        updated_at: new Date().toISOString(),
       };
-      setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
-      const { error } = await supabase.from("stock_notes").update(patch).eq("id", id);
-      if (error) {
-        setMessage(softError(error));
+      setNotes((prev) =>
+        prev.map((n) => (String(n.id) === String(id) ? { ...n, ...patch } : n))
+      );
+      skipRealtimeRefresh.current += 1;
+      const result = await updateNoteRow(id, patch);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to update note");
         await refreshAll();
         return false;
       }
+      if (result.data) {
+        const adapted = adaptNote(result.data as Record<string, unknown>);
+        setNotes((prev) =>
+          prev.map((n) => (String(n.id) === String(id) ? adapted : n))
+        );
+      }
+      showFeedback("success", "noteUpdated");
       return true;
     },
-    [refreshAll]
+    [refreshAll, showFeedback]
   );
 
   const deleteNote = useCallback(
-    async (id: string) => {
-      const supabase = getSupabase();
-      setNotes((prev) => prev.filter((n) => n.id !== id));
-      const { error } = await supabase.from("stock_notes").delete().eq("id", id);
-      if (error) {
-        setMessage(softError(error));
+    async (id: string | number) => {
+      setNotes((prev) => prev.filter((n) => String(n.id) !== String(id)));
+      skipRealtimeRefresh.current += 1;
+      const result = await deleteNoteRow(id);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to delete note");
         await refreshAll();
         return false;
       }
+      showFeedback("success", "noteDeleted");
       return true;
     },
-    [refreshAll]
+    [refreshAll, showFeedback]
   );
 
   const upsertNewsState = useCallback(
-    async (input: {
-      news_id: string;
-      headline: string;
-      is_hidden?: boolean;
-      is_pinned?: boolean;
-    }) => {
-      const supabase = getSupabase();
-      const existing = newsStates.find((n) => n.news_id === input.news_id);
+    async (input: { news_id: string; headline: string; is_hidden: boolean }) => {
       const next = {
         news_id: input.news_id,
         headline: input.headline,
-        is_hidden: input.is_hidden ?? existing?.is_hidden ?? false,
-        is_pinned: input.is_pinned ?? existing?.is_pinned ?? false,
+        is_hidden: input.is_hidden,
         updated_at: new Date().toISOString(),
       };
 
-      if (existing) {
-        setNewsStates((prev) =>
-          prev.map((n) => (n.news_id === input.news_id ? { ...n, ...next } : n))
-        );
-      } else {
-        setNewsStates((prev) => [
-          ...prev,
-          { id: `tmp-${input.news_id}`, ...next },
-        ]);
-      }
+      setNewsStates((prev) => {
+        const idx = prev.findIndex((n) => n.news_id === input.news_id);
+        if (idx === -1) return [...prev, next];
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], ...next };
+        return copy;
+      });
 
-      const { error } = await supabase
-        .from("news_items_state")
-        .upsert(next, { onConflict: "news_id" });
-      if (error) {
-        setMessage(softError(error));
+      skipRealtimeRefresh.current += 1;
+      const result = await upsertNewsStateRow(input);
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to update news state");
         await refreshAll();
         return false;
       }
-      await refreshAll();
+      if (result.data) {
+        const adapted = adaptNewsState(result.data as Record<string, unknown>);
+        setNewsStates((prev) => {
+          const idx = prev.findIndex((n) => n.news_id === adapted.news_id);
+          if (idx === -1) return [...prev, adapted];
+          const copy = [...prev];
+          copy[idx] = adapted;
+          return copy;
+        });
+      }
+      showFeedback("success", input.is_hidden ? "newsHidden" : "newsShown");
       return true;
     },
-    [newsStates, refreshAll]
+    [refreshAll, showFeedback]
   );
 
   const updateSettings = useCallback(
     async (patch: Partial<PlatformSettings>) => {
-      const supabase = getSupabase();
-      const next = {
-        ...settings,
-        ...patch,
+      const next: PlatformSettings = {
+        id: PLATFORM_SETTINGS_ID,
+        platform_name: patch.platform_name ?? settings.platform_name,
+        usd_to_lyd: patch.usd_to_lyd ?? settings.usd_to_lyd,
+        news_enabled: patch.news_enabled ?? settings.news_enabled,
         updated_at: new Date().toISOString(),
       };
       setSettings(next);
 
-      const payload = {
+      skipRealtimeRefresh.current += 1;
+      const result = await savePlatformSettings({
         platform_name: next.platform_name,
-        site_name: next.site_name ?? next.platform_name,
         usd_to_lyd: next.usd_to_lyd,
         news_enabled: next.news_enabled,
-        updated_at: next.updated_at,
-      };
-
-      if (settingsIdRef.current && settingsIdRef.current !== "default") {
-        const { error } = await supabase
-          .from("platform_settings")
-          .update(payload)
-          .eq("id", settingsIdRef.current);
-        if (error) {
-          setMessage(softError(error));
-          await refreshAll();
-          return false;
-        }
-      } else {
-        const { data, error } = await supabase
-          .from("platform_settings")
-          .insert(payload)
-          .select("*")
-          .limit(1);
-        if (error) {
-          setMessage(softError(error));
-          await refreshAll();
-          return false;
-        }
-        if (data?.[0]) {
-          const adapted = adaptSettings(data[0] as Record<string, unknown>);
-          settingsIdRef.current = adapted.id;
-          setSettings(adapted);
-        }
+      });
+      if (!result.ok) {
+        showFeedback("error", result.error || "Failed to save settings");
+        await refreshAll();
+        return false;
       }
-      setMessage(null);
+      if (result.data) {
+        setSettings(adaptSettings(result.data as Record<string, unknown>));
+      }
+      showFeedback("success", "settingsSaved");
       return true;
     },
-    [settings, refreshAll]
+    [settings, refreshAll, showFeedback]
   );
-
-  const clearMessage = useCallback(() => setMessage(null), []);
 
   const value = useMemo(
     () => ({
@@ -451,12 +643,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
       settings,
       status,
       loading,
-      message,
+      message: feedback?.text ?? null,
+      messageTone: feedback?.tone ?? "info",
       softWarning,
       refreshAll,
       upsertStock,
       setStockActive,
+      setStockEnabled,
       bulkSetActive,
+      bulkSetSymbolsActive,
       createNote,
       updateNote,
       deleteNote,
@@ -471,12 +666,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       settings,
       status,
       loading,
-      message,
+      feedback,
       softWarning,
       refreshAll,
       upsertStock,
       setStockActive,
+      setStockEnabled,
       bulkSetActive,
+      bulkSetSymbolsActive,
       createNote,
       updateNote,
       deleteNote,

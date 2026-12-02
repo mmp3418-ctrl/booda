@@ -1,19 +1,18 @@
 export type Sentiment = "bullish" | "bearish" | "neutral";
 
+/** Exact `stocks` table shape */
 export interface Stock {
-  id: string;
+  id: string | number;
   symbol: string;
   name: string;
   sector: string;
   is_active: boolean;
   sort_order: number;
-  metadata?: Record<string, unknown> | null;
-  created_at?: string;
-  updated_at?: string;
 }
 
+/** Exact `stock_notes` table shape */
 export interface StockNote {
-  id: string;
+  id: string | number;
   symbol: string;
   title: string;
   content: string;
@@ -23,20 +22,19 @@ export interface StockNote {
   updated_at?: string;
 }
 
+/** Exact `news_items_state` table shape */
 export interface NewsItemState {
-  id: string;
+  id?: string | number;
   news_id: string;
   headline: string;
   is_hidden: boolean;
-  is_pinned: boolean;
-  created_at?: string;
   updated_at?: string;
 }
 
+/** Exact `platform_settings` row — always `id = 1` */
 export interface PlatformSettings {
-  id: string;
+  id: 1 | number;
   platform_name: string;
-  site_name?: string | null;
   usd_to_lyd: number;
   news_enabled: boolean;
   updated_at?: string;
@@ -78,3 +76,5 @@ export type ConnectionStatus =
   | "reconnecting"
   | "error"
   | "idle";
+
+export const PLATFORM_SETTINGS_ID = 1 as const;

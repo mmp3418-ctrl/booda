@@ -29,8 +29,8 @@ export function SettingsSection() {
     setSaving(true);
     setSaved(false);
     const ok = await updateSettings({
+      id: 1,
       platform_name: platformName.trim() || settings.platform_name,
-      site_name: platformName.trim() || settings.platform_name,
       usd_to_lyd: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 7.5,
       news_enabled: newsEnabled,
     });

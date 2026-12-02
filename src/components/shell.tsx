@@ -18,7 +18,8 @@ function statusLabel(locale: "ar" | "en", status: string) {
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const { locale, section, setSection, toggleLocale, toggleTheme, theme } = useUi();
-  const { status, settings, softWarning, message, clearMessage, refreshAll } = useData();
+  const { status, settings, softWarning, message, messageTone, clearMessage, refreshAll } =
+    useData();
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_rgba(20,184,166,0.12),_transparent_45%),radial-gradient(ellipse_at_bottom_right,_rgba(249,115,22,0.10),_transparent_40%),linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)] text-slate-900 dark:bg-[radial-gradient(ellipse_at_top,_rgba(20,184,166,0.12),_transparent_40%),radial-gradient(ellipse_at_bottom_right,_rgba(249,115,22,0.08),_transparent_35%),linear-gradient(180deg,#0b1220_0%,#020617_100%)] dark:text-slate-100">
@@ -119,7 +120,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
             {message ? (
-              <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-300/60 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200">
+              <div
+                className={cn(
+                  "mb-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm",
+                  messageTone === "success"
+                    ? "border-teal-300/70 bg-teal-50 text-teal-900 dark:border-teal-500/30 dark:bg-teal-950/40 dark:text-teal-100"
+                    : messageTone === "error"
+                      ? "border-red-300/60 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-200"
+                      : "border-slate-300/60 bg-slate-50 text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200"
+                )}
+              >
                 <span>{message}</span>
                 <button onClick={clearMessage} className="text-xs underline">
                   OK

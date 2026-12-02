@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "@/context/data-context";
 import { useUi } from "@/context/ui-context";
+import { MARKET_CATALOG } from "@/lib/catalog";
 import { formatDate, formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { StockNote } from "@/lib/types";
@@ -31,11 +32,24 @@ export function NotesSection() {
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<StockNote | null>(null);
 
-  useEffect(() => {
-    if (!symbol && stocks[0]?.symbol) setSymbol(stocks[0].symbol);
-  }, [stocks, symbol]);
+  const symbolOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of MARKET_CATALOG) {
+      map.set(c.symbol, `${c.symbol} — ${c.name}`);
+    }
+    for (const s of stocks) {
+      map.set(s.symbol.toUpperCase(), `${s.symbol.toUpperCase()} — ${s.name}`);
+    }
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.value.localeCompare(b.value));
+  }, [stocks]);
 
-  const activeSymbol = symbol || stocks[0]?.symbol || "";
+  useEffect(() => {
+    if (!symbol && symbolOptions[0]?.value) setSymbol(symbolOptions[0].value);
+  }, [symbolOptions, symbol]);
+
+  const activeSymbol = symbol || symbolOptions[0]?.value || "";
 
   const filteredNotes = useMemo(
     () => notes.filter((n) => n.symbol === activeSymbol),
@@ -44,8 +58,7 @@ export function NotesSection() {
 
   async function handleSubmit() {
     if (!activeSymbol || !form.title.trim() || !form.content.trim()) return;
-    const target =
-      form.target_price.trim() === "" ? null : Number(form.target_price);
+    const target = form.target_price.trim() === "" ? null : Number(form.target_price);
 
     if (editing) {
       const ok = await updateNote(editing.id, {
@@ -97,9 +110,12 @@ export function NotesSection() {
 
   return (
     <div>
-      <SectionHeader title={t(locale, "notes")} />
+      <SectionHeader
+        title={t(locale, "notes")}
+        description={t(locale, "selectToManageNotes")}
+      />
 
-      <div className="mb-4 max-w-sm">
+      <div className="mb-4 max-w-md">
         <label className="mb-1 block text-xs font-medium text-slate-500">
           {t(locale, "selectStock")}
         </label>
@@ -111,12 +127,12 @@ export function NotesSection() {
             setForm(emptyForm);
           }}
         >
-          {stocks.length === 0 ? (
+          {symbolOptions.length === 0 ? (
             <option value="">{t(locale, "empty")}</option>
           ) : (
-            stocks.map((s) => (
-              <option key={s.id} value={s.symbol}>
-                {s.symbol} — {s.name}
+            symbolOptions.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
               </option>
             ))
           )}

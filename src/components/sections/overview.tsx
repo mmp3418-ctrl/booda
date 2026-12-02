@@ -23,7 +23,7 @@ export function OverviewSection() {
         <StatCard
           label={t(locale, "activeStocks")}
           value={<span className="tabular-nums">{activeCount}</span>}
-          hint={`${stocks.length} total`}
+          hint={`${stocks.length} ${locale === "ar" ? "في Supabase" : "in Supabase"}`}
           accent="teal"
         />
         <StatCard
